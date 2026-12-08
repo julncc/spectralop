@@ -1,0 +1,3 @@
+include README.md PROJECT.md CODEPOLICY.md
+recursive-include tests *.py *.md
+recursive-include examples *.json

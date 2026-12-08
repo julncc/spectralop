@@ -1,0 +1,257 @@
+{
+  "version": 1,
+  "output_dir": "../runs/all-problems",
+  "seed": 17,
+  "data": {
+    "n_records": 50,
+    "generation_seed": 31,
+    "parameters": {
+      "N": 256,
+      "T": 100,
+      "dt": 0.01,
+      "stride": 1,
+      "dtype": "float32"
+    },
+    "split": {
+      "policy": "repeated_holdout",
+      "n_repeats": 1,
+      "n_val_groups": 10,
+      "n_test_groups": 10,
+      "test_policy": "fixed",
+      "seed": 43
+    },
+    "workers": 4
+  },
+  "histories": [1, 5],
+  "models": {
+    "fno": {
+      "hidden_channels": 16,
+      "n_layers": 4,
+      "n_modes": [32, 32]
+    },
+    "sno": {
+      "hidden_channels": 16,
+      "n_layers": 4,
+      "shears": [1, 1, 2, 2, 4, 4, 8]
+    },
+    "lfno": {
+      "hidden_channels": 16,
+      "n_layers": 4,
+      "n_modes": [32, 32],
+      "predictor_hidden_channels": 8,
+      "predictor_n_modes": [8, 8],
+      "predictor_n_layers": 3,
+      "n_streams": 2,
+      "sigma": null,
+      "scale": 20,
+      "steps": 7
+    },
+    "lsno": {
+      "hidden_channels": 16,
+      "n_layers": 4,
+      "shears": [1, 1, 2, 2, 4, 4, 8],
+      "predictor_hidden_channels": 8,
+      "predictor_n_modes": [8, 8],
+      "predictor_n_layers": 3,
+      "n_streams": 2,
+      "sigma": null,
+      "scale": 20,
+      "steps": 7
+    }
+  },
+  "training": {
+    "loss": "mse",
+    "optimizer": {
+      "name": "adamw",
+      "lr": 0.001,
+      "weight_decay": 0.0001
+    }
+  },
+  "loader": {
+    "batch_size": 2,
+    "num_workers": 0
+  },
+  "trainer": {
+    "max_epochs": 100,
+    "accelerator": "gpu",
+    "devices": 1,
+    "num_nodes": 1,
+    "lightning_launcher": false,
+    "deterministic": false,
+    "accumulate_grad_batches": 1,
+    "gradient_clip_val": 0
+  },
+  "early_stopping": null,
+  "cases": [
+    {
+      "name": "diffusion_isotropic",
+      "problem": "controlled_diffusion",
+      "channels": 1,
+      "parameters": {
+        "anisotropy_ratio": 1.0,
+        "diffusion_trace": 0.02,
+        "angle_degrees": 30.0,
+        "ic_max_mode": 6
+      }
+    },
+    {
+      "name": "diffusion_anisotropic",
+      "problem": "controlled_diffusion",
+      "channels": 1,
+      "parameters": {
+        "anisotropy_ratio": 8.0,
+        "diffusion_trace": 0.02,
+        "angle_degrees": 30.0,
+        "ic_max_mode": 6
+      }
+    },
+    {
+      "name": "wave_isotropic",
+      "problem": "controlled_wave",
+      "channels": 2,
+      "parameters": {
+        "anisotropy_ratio": 1.0,
+        "wave_speed_squared_trace": 2.0,
+        "angle_degrees": 90.0,
+        "ic_max_mode": 6
+      }
+    },
+    {
+      "name": "wave_anisotropic",
+      "problem": "controlled_wave",
+      "channels": 2,
+      "parameters": {
+        "anisotropy_ratio": 8.0,
+        "wave_speed_squared_trace": 2.0,
+        "angle_degrees": 30.0,
+        "ic_max_mode": 6
+      }
+    },
+    {
+      "name": "advection_fourier",
+      "problem": "linear_advection",
+      "channels": 1,
+      "parameters": {
+        "sampler": "fourier",
+        "cx": 1.0,
+        "cy": 0.7,
+        "ic_max_mode": 6
+      }
+    },
+    {
+      "name": "advection_bent_ridge",
+      "problem": "linear_advection",
+      "channels": 1,
+      "parameters": {
+        "sampler": "bent_ridge",
+        "cx": 1.0,
+        "cy": 0.7
+      }
+    },
+    {
+      "name": "advection_anisotropic_ridge",
+      "problem": "linear_advection",
+      "channels": 1,
+      "parameters": {
+        "sampler": "anisotropic_ridge",
+        "cx": 1.0,
+        "cy": -0.5
+      }
+    },
+    {
+      "name": "burgers_inviscid",
+      "problem": "burgers",
+      "channels": 1,
+      "parameters": {
+        "sampler": "fourier",
+        "nu": 0.0,
+        "ic_max_mode": 6,
+        "cfl": 0.5,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "burgers_viscous",
+      "problem": "burgers",
+      "channels": 1,
+      "parameters": {
+        "sampler": "fourier",
+        "nu": 0.02,
+        "ic_max_mode": 6,
+        "cfl": 0.5,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "sheared_stripes",
+      "problem": "shear_advection",
+      "channels": 1,
+      "parameters": {
+        "cx": 0.0,
+        "shear": 1.0
+      }
+    },
+    {
+      "name": "navier_stokes",
+      "problem": "navier_stokes",
+      "channels": 1,
+      "parameters": {
+        "sampler": "fourier",
+        "nu": 0.001,
+        "domain_length": 1.0,
+        "ic_max_mode": 6,
+        "max_step": 0.001,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "euler_vortex_patches",
+      "problem": "vortex_patches",
+      "channels": 1,
+      "parameters": {
+        "domain_length": 1.0,
+        "max_step": 0.005,
+        "remap_every": 10,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "polygonal_shocks",
+      "problem": "burgers",
+      "channels": 1,
+      "parameters": {
+        "sampler": "angular_sectors",
+        "nu": 0.0,
+        "cfl": 0.5,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "spiral_shocks",
+      "problem": "burgers",
+      "channels": 1,
+      "parameters": {
+        "sampler": "spiral_front",
+        "nu": 0.0005,
+        "cfl": 0.5,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "turbulence",
+      "problem": "navier_stokes",
+      "channels": 1,
+      "parameters": {
+        "sampler": "energy_spectrum",
+        "nu": 0.0001,
+        "domain_length": 1.0,
+        "ic_max_mode": 32,
+        "peak_mode": 8.0,
+        "velocity_rms": 0.5,
+        "spinup": 0.0,
+        "max_step": 0.0005,
+        "max_steps": 100000
+      }
+    }
+  ]
+}
