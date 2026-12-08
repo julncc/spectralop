@@ -672,7 +672,8 @@ integrity checks and match the requested source and split. Existing run
 settings must match exactly. A started fit cannot be resumed or overwritten;
 unstarted workers may be launched explicitly, or a new root chosen.
 
-The example uses 100 epochs, eight GPUs, per-rank batch size 2, hidden width 16,
+The example uses up to 100 epochs with early-stopping patience 30, eight GPUs,
+per-rank batch size 32, hidden width 16,
 four correction layers, AdamW at learning rate 0.001 with weight decay 0.0001,
 and four generation workers. FNO/LFNO correction cores use 32 × 32 modes;
 SNO/LSNO use the full-grid bank with the same explicit
@@ -684,10 +685,13 @@ observation intervals and do not establish numerical convergence.
 
 Both histories allow total world sizes 1, 2, 5 or 10 without validation
 padding. With eight ranks, Lightning repeats two validation pairs per fold
-for each history. The coordinator runs
-once, outside distributed worker environments. External torchrun/Slurm and
-multi-node execution use `--prepare-only`, then individual `--worker` launches
-with matching configured counts and shared paths. The full N=256 campaign,
+for each history. A single-node coordinator can select one case with
+`--case-index "$SLURM_ARRAY_TASK_ID"`. All tasks share the configured
+`output_dir`, with separate case directories immediately below it.
+The first two indices select turbulence and Fourier Navier–Stokes, followed
+by Euler vortex patches, the four Burgers cases and sheared stripes.
+To distribute a single fit across nodes, use `--prepare-only` followed by an
+external `--worker` launch with matching node and device counts. The full N=256 campaign,
 GPU execution and physical multi-node launches remain unverified. Raw fields
 alone require approximately 20.75 GiB, with additional artifacts and eager
 per-rank memory use.

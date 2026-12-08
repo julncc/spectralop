@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -15,7 +16,7 @@ from datum.preparation import load_prepared
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from spectralop.training import benchmark
-from spectralop.training.evaluate import evaluate
+from spectralop.training.evaluate import evaluate, main
 from spectralop.training.module import OperatorModule
 from test_benchmark_run import save_benchmark, tiny_benchmark
 from test_experiment_run import public_model
@@ -173,3 +174,99 @@ class RolloutEvaluationTests(unittest.TestCase):
                 self.assertEqual(animation.n_frames, 3)
                 animation.seek(2)
                 animation.load()
+
+
+class EvaluationDeviceTests(unittest.TestCase):
+    def test_api_and_cli_select_the_rollout_device(self):
+        """This test aims to verify that the evaluation API and CLI pass the selected device to each case.
+
+        Test ID: EV01f
+        Given: Simulated CUDA availability and automatic or explicit device requests.
+        When: Invoke both entry points with a case worker that records its arguments.
+        Expect: Automatic selection uses cuda:0 when available and cpu otherwise, and explicit requests take precedence.
+        Why: A CPU default or an ignored override would put every rollout on the wrong device.
+        """
+        scenarios = (
+            (True, None, "cuda:0"),
+            (False, None, "cpu"),
+            (True, "auto", "cuda:0"),
+            (True, "cpu", "cpu"),
+            (True, "cuda:2", "cuda:2"),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            case = Path(temporary)
+            (case / "preparation.json").touch()
+            for available, requested, expected in scenarios:
+                kwargs = {} if requested is None else {"device": requested}
+                argv = ["evaluate", str(case)]
+                if requested is not None:
+                    argv.extend(["--device", requested])
+                with (
+                    self.subTest(available=available, requested=requested),
+                    patch.object(torch.cuda, "is_available", return_value=available),
+                    patch("spectralop.training.evaluate._evaluate_case", return_value=True) as worker,
+                ):
+                    evaluate(case, **kwargs)
+                    with patch.object(sys, "argv", argv):
+                        main()
+                    devices = [call.args[3] for call in worker.call_args_list]
+                    self.assertEqual(devices, [torch.device(expected)] * 2)
+
+
+class EvaluationCaseTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        request = tiny_benchmark(self.root)
+        request["output_dir"] = "campaign"
+        template = request["cases"][0]
+        request["cases"] = [{**template, "name": name} for name in ("zeta", "missing", "alpha")]
+        self.benchmark = save_benchmark(self.root, request)
+        self.campaign = self.root / "campaign"
+        for name in ("alpha", "zeta"):
+            case = self.campaign / name
+            case.mkdir(parents=True)
+            (case / "preparation.json").touch()
+
+    def test_api_and_cli_evaluate_the_declared_case_index(self):
+        """This test aims to verify that rollout array indices follow the training recipe's case order.
+
+        Test ID: EV01g
+        Given: Three cases declared out of alphabetical order with the middle case absent on disk.
+        When: Evaluate index zero through the API and index two through the CLI.
+        Expect: Each invocation dispatches its declared case to its own directory under the chosen output parent.
+        Why: Directory discovery can change the mapping as array jobs finish.
+        """
+        explicit = self.root / "reports"
+        default = self.campaign / "evaluation"
+        argv = ["evaluate", str(self.benchmark), "--case-index", "2", "--output", str(explicit), "--device", "cpu"]
+        with patch("spectralop.training.evaluate._evaluate_case", return_value=True) as worker:
+            self.assertEqual(evaluate(self.benchmark, case_index=0, device="cpu"), [default / "zeta"])
+            with patch.object(sys, "argv", argv):
+                main()
+            self.assertEqual(
+                [(call.args[0], call.args[2]) for call in worker.call_args_list],
+                [(self.campaign / "zeta", default / "zeta"), (self.campaign / "alpha", explicit / "alpha")],
+            )
+
+    def test_index_requires_a_declared_and_available_case(self):
+        """This test aims to verify that invalid rollout selectors fail before scoring another case.
+
+        Test ID: EV01h
+        Given: A partial campaign and its three-case benchmark recipe.
+        When: Request an invalid index, combine selectors, use a directory index, or select the missing case.
+        Expect: Evaluation raises a selection or missing-data error before dispatching any case.
+        Why: Silently falling back could score the wrong problem in an array job.
+        """
+        with patch("spectralop.training.evaluate._evaluate_case", return_value=True) as worker:
+            for index, error in ((-1, ValueError), (3, ValueError), (True, TypeError), (1.5, TypeError)):
+                with self.subTest(index=index), self.assertRaises(error):
+                    evaluate(self.benchmark, case_index=index)
+            with self.assertRaises(ValueError):
+                evaluate(self.benchmark, cases=["zeta"], case_index=0)
+            with self.assertRaises(ValueError):
+                evaluate(self.campaign, case_index=0)
+            with self.assertRaises((FileNotFoundError, ValueError)):
+                evaluate(self.benchmark, case_index=1)
+            worker.assert_not_called()

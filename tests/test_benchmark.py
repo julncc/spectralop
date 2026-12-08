@@ -25,11 +25,11 @@ from spectralop.training import benchmark
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "all_problems.json"
 CASE_NAMES = (
+    "turbulence", "navier_stokes", "euler_vortex_patches", "burgers_inviscid",
+    "burgers_viscous", "polygonal_shocks", "spiral_shocks", "sheared_stripes",
     "diffusion_isotropic", "diffusion_anisotropic", "wave_isotropic",
     "wave_anisotropic", "advection_fourier", "advection_bent_ridge",
-    "advection_anisotropic_ridge", "burgers_inviscid", "burgers_viscous",
-    "sheared_stripes", "navier_stokes", "euler_vortex_patches",
-    "polygonal_shocks", "spiral_shocks", "turbulence",
+    "advection_anisotropic_ridge",
 )
 
 
@@ -283,6 +283,49 @@ class BenchmarkExpansionTests(unittest.TestCase):
         for cases in ([], ["missing_case"]):
             with self.subTest(cases=cases), self.assertRaisesRegex(ValueError, "known case names"):
                 benchmark.expand_benchmark(EXAMPLE, cases=cases)
+
+    def test_array_indices_select_the_named_cases_in_campaign_order(self):
+        """This test aims to verify that expand_benchmark maps every array index to one complete case.
+
+        Test ID: BM01ag
+        Given: Fifteen priority-ordered cases starting with turbulence and ending with anisotropic-ridge advection.
+        When: Expand each zero-based index independently.
+        Expect: Each index reproduces exactly the forty fits for its named case in the full campaign.
+        Why: An off-by-one index could run a different problem or duplicate a neighbouring array task.
+        """
+        for index, name in enumerate(CASE_NAMES):
+            with self.subTest(index=index, name=name):
+                expected = [run for run in self.runs if run["data"]["generate"]["source"]["source_id"] == name]
+                self.assertEqual(len(expected), 40)
+                self.assertEqual(benchmark.expand_benchmark(EXAMPLE, case_index=index), expected)
+
+    def test_invalid_array_indices_are_rejected(self):
+        """This test aims to verify that expand_benchmark refuses invalid numeric case selections.
+
+        Test ID: BM01ah
+        Given: Negative, out-of-range, boolean or fractional indices, or both a name and an index.
+        When: Expand the checked-in benchmark with each selection.
+        Expect: Every invalid selection raises an error before preparing cases.
+        Why: A malformed array assignment must not silently train a different case.
+        """
+        for options in ({"case_index": -1}, {"case_index": len(CASE_NAMES)}, {"case_index": True},
+                        {"case_index": 1.5}, {"cases": ["turbulence"], "case_index": 0}):
+            with self.subTest(options=options), self.assertRaises((ValueError, TypeError)):
+                benchmark.expand_benchmark(EXAMPLE, **options)
+
+    def test_example_assigns_campaign_batch_size_and_patience_to_every_fit(self):
+        """This test aims to verify that expand_benchmark preserves the all-problems training budget.
+
+        Test ID: BM01ai
+        Given: The example requests batches of 32 per rank and early-stopping patience 30.
+        When: Inspect the expanded loader and stopping settings.
+        Expect: Every fit uses those two settings.
+        Why: Losing either setting would change the optimizer batch or the allowed training duration.
+        """
+        self.assertEqual(
+            {(run["loader"]["batch_size"], run["early_stopping"]["patience"]) for run in self.runs},
+            {(32, 30)},
+        )
 
     def test_case_names_cannot_escape_the_experiment_directory(self):
         """This test aims to verify that expand_benchmark rejects case names unsuitable as safe directory components.

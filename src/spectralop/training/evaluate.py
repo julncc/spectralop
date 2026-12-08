@@ -20,6 +20,7 @@ import torch
 
 from ..utils import _check_integer, read_json, write_json
 from ..visualization.rollouts import plot_rollouts
+from .benchmark import _benchmark_settings, _indexed_case
 from .module import OperatorModule
 from .rollout import autoregressive_rollout, frame_metrics
 from .runner import _build_model
@@ -261,16 +262,27 @@ def _evaluate_case(case, paths, destination, device, horizon, steps, fps):
     return True
 
 
-def evaluate(root, *, output=None, device="cpu", horizon=None, steps=None, fps=8, cases=None):
+def evaluate(root, *, output=None, device="auto", horizon=None, steps=None, fps=8, cases=None, case_index=None):
     """Publish one evaluation directory per case and return its path list.
 
     Step 1 forecasts the first frame after the common observed prefix. Each
     model gets its configured history ending at that same origin. Test scores
     cover every record and every forecast frame through the requested horizon.
+    The default inference device is the first visible CUDA GPU when available,
+    otherwise CPU. An explicit PyTorch device overrides automatic selection.
+    With a benchmark JSON, case_index selects the same zero-based case as training.
     """
     root = Path(root).resolve()
+    case_name = None
     if root.is_file():
-        root = (root.parent / read_json(root)["output_dir"]).resolve()
+        config = read_json(root)
+        if case_index is not None:
+            if cases is not None:
+                raise ValueError("choose either cases or case_index")
+            case_name = _indexed_case(_benchmark_settings(config), case_index)["name"]
+        root = (root.parent / config["output_dir"]).resolve()
+    elif case_index is not None:
+        raise ValueError("case_index requires the benchmark JSON containing the ordered cases list")
     if not root.is_dir():
         raise FileNotFoundError(f"missing benchmark or experiment directory: {root}")
     if horizon is not None:
@@ -286,21 +298,28 @@ def evaluate(root, *, output=None, device="cpu", horizon=None, steps=None, fps=8
             raise ValueError("steps must be a nonempty list of increasing, distinct forecast leads")
         if horizon is not None and steps[-1] > horizon:
             raise ValueError("snapshot steps must fit the requested horizon")
-    available = _case_paths(root)
+    search_root = root / case_name if case_name is not None else root
+    if case_name is not None and not (search_root / "preparation.json").is_file():
+        raise ValueError(f"no prepared data for case index {case_index} ({case_name}) at {search_root}")
+    available = _case_paths(search_root)
     if cases is not None:
         selected = set(cases)
         if selected - {path.name for path in available}:
             raise ValueError(f"unknown case selection: {sorted(selected - {path.name for path in available})}")
         available = {case: paths for case, paths in available.items() if case.name in selected}
+    if device == "auto":
+        device = "cuda:0" if torch.cuda.is_available() else "cpu"
+    inference_device = torch.device(device)
+    print(f"Rollout inference device: {inference_device}", flush=True)
     output = Path(output).resolve() if output is not None else root / "evaluation"
     output.mkdir(parents=True, exist_ok=True)
     published = []
     for case, paths in available.items():
         destination = output / case.name
-        if _evaluate_case(case, paths, destination, torch.device(device), horizon, steps, fps):
+        if _evaluate_case(case, paths, destination, inference_device, horizon, steps, fps):
             published.append(destination)
     if not published:
-        raise ValueError(f"no completed Spectralop fits found under {root}")
+        raise ValueError(f"no completed Spectralop fits found under {search_root}")
     return published
 
 
@@ -308,14 +327,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="benchmark JSON or campaign, case, or fit directory")
     parser.add_argument("--output", type=Path, help="parent of evaluation outputs (default: ROOT/evaluation)")
-    parser.add_argument("--case", action="append", help="case directory name; may be repeated")
-    parser.add_argument("--device", default="cpu", help="PyTorch device used for inference, e.g. cuda:0")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--case", action="append", help="case directory name; may be repeated")
+    selection.add_argument("--case-index", type=int, help="zero-based case index in the input benchmark JSON")
+    parser.add_argument("--device", default="auto",
+                        help="inference device (default: auto selects cuda:0 when available, otherwise cpu)")
     parser.add_argument("--horizon", type=int, help="forecast steps (default: to end of trajectory)")
     parser.add_argument("--steps", type=int, nargs="+", help="one-based forecast leads to show in the PNG")
     parser.add_argument("--fps", type=int, default=8, help="GIF frames per second")
     args = parser.parse_args()
     for path in evaluate(args.root, output=args.output, device=args.device, horizon=args.horizon,
-                         steps=args.steps, fps=args.fps, cases=args.case):
+                         steps=args.steps, fps=args.fps, cases=args.case, case_index=args.case_index):
         print(path)
 
 

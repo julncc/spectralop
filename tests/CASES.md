@@ -589,6 +589,39 @@ Method: `BenchmarkExpansionTests.test_unknown_or_empty_case_selection_is_rejecte
 - **Expect:** ValueError identifies the requirement to select known case names.
 - **Why:** A spelling mistake or empty selection must not report a successful benchmark with no fits.
 
+### BM01ag — test_array_indices_select_the_named_cases_in_campaign_order
+
+This test aims to verify that expand_benchmark maps every array index to one complete case.
+
+Method: `BenchmarkExpansionTests.test_array_indices_select_the_named_cases_in_campaign_order`.
+
+- **Given:** Fifteen priority-ordered cases starting with turbulence and ending with anisotropic-ridge advection.
+- **When:** Expand each zero-based index independently.
+- **Expect:** Each index reproduces exactly the forty fits for its named case in the full campaign.
+- **Why:** An off-by-one index could run a different problem or duplicate a neighbouring array task.
+
+### BM01ah — test_invalid_array_indices_are_rejected
+
+This test aims to verify that expand_benchmark refuses invalid numeric case selections.
+
+Method: `BenchmarkExpansionTests.test_invalid_array_indices_are_rejected`.
+
+- **Given:** Negative, out-of-range, boolean or fractional indices, or both a name and an index.
+- **When:** Expand the checked-in benchmark with each selection.
+- **Expect:** Every invalid selection raises an error before preparing cases.
+- **Why:** A malformed array assignment must not silently train a different case.
+
+### BM01ai — test_example_assigns_campaign_batch_size_and_patience_to_every_fit
+
+This test aims to verify that expand_benchmark preserves the all-problems training budget.
+
+Method: `BenchmarkExpansionTests.test_example_assigns_campaign_batch_size_and_patience_to_every_fit`.
+
+- **Given:** The example requests batches of 32 per rank and early-stopping patience 30.
+- **When:** Inspect the expanded loader and stopping settings.
+- **Expect:** Every fit uses those two settings.
+- **Why:** Losing either setting would change the optimizer batch or the allowed training duration.
+
 ### BM01m — test_case_names_cannot_escape_the_experiment_directory
 
 This test aims to verify that expand_benchmark rejects case names unsuitable as safe directory components.
@@ -1103,10 +1136,21 @@ This test aims to verify that the benchmark CLI dry-run prints its matrix withou
 
 Method: `BenchmarkLaunchTests.test_cli_dry_run_has_no_generation_side_effect`.
 
-- **Given:** A new two-history CPU benchmark configuration.
-- **When:** Run the actual module with --dry-run in a child process.
-- **Expect:** Valid JSON containing two resolved runs and no experiment directory.
+- **Given:** A new two-case, two-history CPU benchmark configuration and a shared output root.
+- **When:** Run the actual module with --dry-run for case index one in a child process.
+- **Expect:** JSON contains both wave runs beneath the shared root without creating any experiment directory.
 - **Why:** Users need to inspect a large launch safely before paying simulation or training costs.
+
+### BM04i — test_array_tasks_publish_and_launch_only_their_selected_case
+
+This test aims to verify that the coordinator isolates array tasks beneath a shared output root.
+
+Method: `BenchmarkLaunchTests.test_array_tasks_publish_and_launch_only_their_selected_case`.
+
+- **Given:** A diffusion case and a wave case with two histories per case.
+- **When:** Use the CLI to prepare index zero, then launch index one with a recording worker.
+- **Expect:** Each task publishes its own named case, and the two worker commands point to the wave fits.
+- **Why:** Array tasks sharing a filesystem must not launch another task's fits or replace its data.
 
 ### BM04g — test_local_ddp_coordinator_finishes_both_histories_once
 
@@ -1186,6 +1230,39 @@ Method: `RolloutEvaluationTests.test_all_finished_fits_and_comparison_publish_pn
 - **When:** Open each individual and comparison artifact with Pillow.
 - **Expect:** Each directory contains a readable PNG and a three-frame animated GIF.
 - **Why:** An evaluation only written as metrics would omit the requested field and error comparisons.
+
+### EV01f — test_api_and_cli_select_the_rollout_device
+
+This test aims to verify that the evaluation API and CLI pass the selected device to each case.
+
+Method: `EvaluationDeviceTests.test_api_and_cli_select_the_rollout_device`.
+
+- **Given:** Simulated CUDA availability and automatic or explicit device requests.
+- **When:** Invoke both entry points with a case worker that records its arguments.
+- **Expect:** Automatic selection uses cuda:0 when available and cpu otherwise, and explicit requests take precedence.
+- **Why:** A CPU default or an ignored override would put every rollout on the wrong device.
+
+### EV01g — test_api_and_cli_evaluate_the_declared_case_index
+
+This test aims to verify that rollout array indices follow the training recipe's case order.
+
+Method: `EvaluationCaseTests.test_api_and_cli_evaluate_the_declared_case_index`.
+
+- **Given:** Three cases declared out of alphabetical order with the middle case absent on disk.
+- **When:** Evaluate index zero through the API and index two through the CLI.
+- **Expect:** Each invocation dispatches its declared case to its own directory under the chosen output parent.
+- **Why:** Directory discovery can change the mapping as array jobs finish.
+
+### EV01h — test_index_requires_a_declared_and_available_case
+
+This test aims to verify that invalid rollout selectors fail before scoring another case.
+
+Method: `EvaluationCaseTests.test_index_requires_a_declared_and_available_case`.
+
+- **Given:** A partial campaign and its three-case benchmark recipe.
+- **When:** Request an invalid index, combine selectors, use a directory index, or select the missing case.
+- **Expect:** Evaluation raises a selection or missing-data error before dispatching any case.
+- **Why:** Silently falling back could score the wrong problem in an array job.
 
 ## test_execution_settings.py
 

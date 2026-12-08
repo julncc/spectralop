@@ -34,10 +34,15 @@ def tiny_benchmark(root, *, wave=False):
         "policy": "repeated_holdout", "n_repeats": 1, "n_val_groups": 2,
         "n_test_groups": 2, "test_policy": "fixed", "seed": 43,
     }
-    config["cases"] = [config["cases"][0]] + ([config["cases"][2]] if wave else [])
+    by_name = {case["name"]: case for case in config["cases"]}
+    config["cases"] = [by_name["diffusion_isotropic"]]
+    if wave:
+        config["cases"].append(by_name["wave_isotropic"])
     for case in config["cases"]:
         case["parameters"]["ic_max_mode"] = 2
     config["trainer"].update(max_epochs=1, accelerator="cpu", devices=1, lightning_launcher=False)
+    config["loader"]["batch_size"] = 2
+    config["early_stopping"] = None
     for name, parameters in config["models"].items():
         parameters.update(hidden_channels=4, n_layers=1)
         if "n_modes" in parameters:
@@ -350,17 +355,49 @@ class BenchmarkLaunchTests(unittest.TestCase):
         """This test aims to verify that the benchmark CLI dry-run prints its matrix without creating experiments.
 
         Test ID: BM04f
-        Given: A new two-history CPU benchmark configuration.
-        When: Run the actual module with --dry-run in a child process.
-        Expect: Valid JSON containing two resolved runs and no experiment directory.
+        Given: A new two-case, two-history CPU benchmark configuration and a shared output root.
+        When: Run the actual module with --dry-run for case index one in a child process.
+        Expect: JSON contains both wave runs beneath the shared root without creating any experiment directory.
         Why: Users need to inspect a large launch safely before paying simulation or training costs.
         """
+        self.config["cases"] = tiny_benchmark(self.root, wave=True)["cases"]
+        shared = Path(self.config["output_dir"])
         path, environment = _cli_context(self.root, self.config)
-        command = [sys.executable, "-B", "-m", "spectralop.training.benchmark", str(path), "--dry-run"]
+        command = [sys.executable, "-B", "-m", "spectralop.training.benchmark", str(path),
+                   "--case-index", "1", "--dry-run"]
         result = _run_cli_processes(self.root, [command], [environment])[0]
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(len(json.loads(result.stdout)), 2)
-        self.assertFalse(Path(self.config["output_dir"]).exists())
+        runs = json.loads(result.stdout)
+        self.assertEqual(len(runs), 2)
+        self.assertEqual({Path(run["data"]["path"]) for run in runs}, {shared.resolve() / "wave_isotropic"})
+        self.assertFalse(shared.exists())
+
+    def test_array_tasks_publish_and_launch_only_their_selected_case(self):
+        """This test aims to verify that the coordinator isolates array tasks beneath a shared output root.
+
+        Test ID: BM04i
+        Given: A diffusion case and a wave case with two histories per case.
+        When: Use the CLI to prepare index zero, then launch index one with a recording worker.
+        Expect: Each task publishes its own named case, and the two worker commands point to the wave fits.
+        Why: Array tasks sharing a filesystem must not launch another task's fits or replace its data.
+        """
+        self.config["cases"] = tiny_benchmark(self.root, wave=True)["cases"]
+        config = save_benchmark(self.root, self.config)
+        shared = Path(self.config["output_dir"])
+        argv = ["benchmark", str(config), "--case-index"]
+        with patch.object(benchmark.subprocess, "run") as worker:
+            with patch.object(sys, "argv", [*argv, "0", "--prepare-only"]):
+                benchmark.main()
+            worker.assert_not_called()
+            self.assertEqual({case.name for case in shared.iterdir()}, {"diffusion_isotropic"})
+            with patch.object(sys, "argv", [*argv, "1"]):
+                benchmark.main()
+        self.assertEqual({case.name for case in shared.iterdir()}, {"diffusion_isotropic", "wave_isotropic"})
+        wave_runs = shared.resolve() / "wave_isotropic" / "runs"
+        self.assertCountEqual(
+            [Path(call.args[0][-2]) for call in worker.call_args_list],
+            [wave_runs / f"fno-history-{history}" / "config.json" for history in (1, 5)],
+        )
 
     def test_local_ddp_coordinator_finishes_both_histories_once(self):
         """This test aims to verify that the benchmark coordinator trains both histories with two real CPU ranks.

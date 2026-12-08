@@ -65,7 +65,7 @@
     }
   },
   "loader": {
-    "batch_size": 2,
+    "batch_size": 32,
     "num_workers": 0
   },
   "trainer": {
@@ -78,8 +78,105 @@
     "accumulate_grad_batches": 1,
     "gradient_clip_val": 0
   },
-  "early_stopping": null,
+  "early_stopping": {
+    "patience": 30
+  },
   "cases": [
+    {
+      "name": "turbulence",
+      "problem": "navier_stokes",
+      "channels": 1,
+      "parameters": {
+        "sampler": "energy_spectrum",
+        "nu": 0.0001,
+        "domain_length": 1.0,
+        "ic_max_mode": 32,
+        "peak_mode": 8.0,
+        "velocity_rms": 0.5,
+        "spinup": 0.0,
+        "max_step": 0.0005,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "navier_stokes",
+      "problem": "navier_stokes",
+      "channels": 1,
+      "parameters": {
+        "sampler": "fourier",
+        "nu": 0.001,
+        "domain_length": 1.0,
+        "ic_max_mode": 6,
+        "max_step": 0.001,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "euler_vortex_patches",
+      "problem": "vortex_patches",
+      "channels": 1,
+      "parameters": {
+        "domain_length": 1.0,
+        "max_step": 0.005,
+        "remap_every": 10,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "burgers_inviscid",
+      "problem": "burgers",
+      "channels": 1,
+      "parameters": {
+        "sampler": "fourier",
+        "nu": 0.0,
+        "ic_max_mode": 6,
+        "cfl": 0.5,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "burgers_viscous",
+      "problem": "burgers",
+      "channels": 1,
+      "parameters": {
+        "sampler": "fourier",
+        "nu": 0.02,
+        "ic_max_mode": 6,
+        "cfl": 0.5,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "polygonal_shocks",
+      "problem": "burgers",
+      "channels": 1,
+      "parameters": {
+        "sampler": "angular_sectors",
+        "nu": 0.0,
+        "cfl": 0.5,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "spiral_shocks",
+      "problem": "burgers",
+      "channels": 1,
+      "parameters": {
+        "sampler": "spiral_front",
+        "nu": 0.0005,
+        "cfl": 0.5,
+        "max_steps": 100000
+      }
+    },
+    {
+      "name": "sheared_stripes",
+      "problem": "shear_advection",
+      "channels": 1,
+      "parameters": {
+        "cx": 0.0,
+        "shear": 1.0
+      }
+    },
     {
       "name": "diffusion_isotropic",
       "problem": "controlled_diffusion",
@@ -153,101 +250,6 @@
         "sampler": "anisotropic_ridge",
         "cx": 1.0,
         "cy": -0.5
-      }
-    },
-    {
-      "name": "burgers_inviscid",
-      "problem": "burgers",
-      "channels": 1,
-      "parameters": {
-        "sampler": "fourier",
-        "nu": 0.0,
-        "ic_max_mode": 6,
-        "cfl": 0.5,
-        "max_steps": 100000
-      }
-    },
-    {
-      "name": "burgers_viscous",
-      "problem": "burgers",
-      "channels": 1,
-      "parameters": {
-        "sampler": "fourier",
-        "nu": 0.02,
-        "ic_max_mode": 6,
-        "cfl": 0.5,
-        "max_steps": 100000
-      }
-    },
-    {
-      "name": "sheared_stripes",
-      "problem": "shear_advection",
-      "channels": 1,
-      "parameters": {
-        "cx": 0.0,
-        "shear": 1.0
-      }
-    },
-    {
-      "name": "navier_stokes",
-      "problem": "navier_stokes",
-      "channels": 1,
-      "parameters": {
-        "sampler": "fourier",
-        "nu": 0.001,
-        "domain_length": 1.0,
-        "ic_max_mode": 6,
-        "max_step": 0.001,
-        "max_steps": 100000
-      }
-    },
-    {
-      "name": "euler_vortex_patches",
-      "problem": "vortex_patches",
-      "channels": 1,
-      "parameters": {
-        "domain_length": 1.0,
-        "max_step": 0.005,
-        "remap_every": 10,
-        "max_steps": 100000
-      }
-    },
-    {
-      "name": "polygonal_shocks",
-      "problem": "burgers",
-      "channels": 1,
-      "parameters": {
-        "sampler": "angular_sectors",
-        "nu": 0.0,
-        "cfl": 0.5,
-        "max_steps": 100000
-      }
-    },
-    {
-      "name": "spiral_shocks",
-      "problem": "burgers",
-      "channels": 1,
-      "parameters": {
-        "sampler": "spiral_front",
-        "nu": 0.0005,
-        "cfl": 0.5,
-        "max_steps": 100000
-      }
-    },
-    {
-      "name": "turbulence",
-      "problem": "navier_stokes",
-      "channels": 1,
-      "parameters": {
-        "sampler": "energy_spectrum",
-        "nu": 0.0001,
-        "domain_length": 1.0,
-        "ic_max_mode": 32,
-        "peak_mode": 8.0,
-        "velocity_rms": 0.5,
-        "spinup": 0.0,
-        "max_step": 0.0005,
-        "max_steps": 100000
       }
     }
   ]

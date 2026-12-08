@@ -170,18 +170,32 @@ def _case_runs(config, case, base):
     return runs
 
 
-def expand_benchmark(path, *, cases=None):
+def _indexed_case(config, case_index):
+    """Select a case by its position in the validated benchmark configuration."""
+    _check_integer(case_index, "case_index", minimum=0)
+    cases = config["cases"]
+    if case_index >= len(cases):
+        raise ValueError(f"case_index must be between 0 and {len(cases) - 1}")
+    return cases[case_index]
+
+
+def expand_benchmark(path, *, cases=None, case_index=None):
     """Return resolved per-run configurations without I/O beyond reading JSON.
 
     Common numerical parameters apply to every case. A case cannot override
     them. Declared channels determine model shapes and are checked against the
     actual saved fields before fitting. All models reuse each case's source and
     split seeds. A history H creates T-H pairs per trajectory after role selection.
+    case_index selects one case by its zero-based position in the JSON cases list.
     """
     path = Path(path).resolve()
     config = _benchmark_settings(read_json(path))
     if not isinstance(config["output_dir"], str) or not config["output_dir"].strip():
         raise ValueError("output_dir must be a nonblank path string")
+    if case_index is not None:
+        if cases is not None:
+            raise ValueError("choose either cases or case_index")
+        return _case_runs(config, _indexed_case(config, case_index), path.parent)
     selected = {case["name"] for case in config["cases"]} if cases is None else set(cases)
     unknown = selected - {case["name"] for case in config["cases"]}
     if unknown or not selected:
@@ -317,14 +331,14 @@ def _check_coordinator(*, lightning_launcher):
         raise ValueError(f"SLURM_PROCID={os.environ['SLURM_PROCID']!r}: {guidance}")
 
 
-def run_benchmark(path, *, cases=None, prepare_only=False):
+def run_benchmark(path, *, cases=None, case_index=None, prepare_only=False):
     """Prepare cases and launch sequential fits, stopping at the first failure.
 
     There is no automatic resume or overwrite. Existing untrained settings and
     matching data can be reused. Use --prepare-only and run each published
     configuration with --worker when scheduling multi-node or separate jobs.
     """
-    runs = expand_benchmark(path, cases=cases)
+    runs = expand_benchmark(path, cases=cases, case_index=case_index)
     _check_coordinator(lightning_launcher=runs[0]["trainer"]["lightning_launcher"])
     if not prepare_only:
         if runs[0]["trainer"]["num_nodes"] != 1:
@@ -358,17 +372,19 @@ def main():
     mode.add_argument("--dry-run", action="store_true", help="print resolved runs without generating or training")
     mode.add_argument("--prepare-only", action="store_true", help="prepare shared data and publish run configurations")
     mode.add_argument("--worker", action="store_true", help="fit one published run configuration")
-    parser.add_argument("--case", action="append", help="select a case name; may be repeated")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--case", action="append", help="select a case name; may be repeated")
+    selection.add_argument("--case-index", type=int, help="select one case by its zero-based index in the JSON cases list")
     args = parser.parse_args()
     if args.worker:
-        if args.case:
-            parser.error("--case applies to the benchmark coordinator, not --worker")
+        if args.case or args.case_index is not None:
+            parser.error("case selection applies to the benchmark coordinator, not --worker")
         train_benchmark_run(args.config)
     elif args.dry_run:
-        runs = expand_benchmark(args.config, cases=args.case)
+        runs = expand_benchmark(args.config, cases=args.case, case_index=args.case_index)
         print(json.dumps(runs, indent=2, allow_nan=False))
     else:
-        run_benchmark(args.config, cases=args.case, prepare_only=args.prepare_only)
+        run_benchmark(args.config, cases=args.case, case_index=args.case_index, prepare_only=args.prepare_only)
 
 
 if __name__ == "__main__":

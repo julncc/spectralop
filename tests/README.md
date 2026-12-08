@@ -1,6 +1,6 @@
 # Correctness tests
 
-The suite has 847 test methods. Each describes one observable behavior with a
+The suite has 854 test methods. Each describes one observable behavior with a
 concrete Given / When / Expect / Why rationale. Parameter tables vary inputs
 for the same rule. Spectral tolerances reflect float32 FFT roundoff; transport
 tolerances account for interpolation arithmetic in the tested dtype. Native
@@ -30,11 +30,11 @@ environment.
 | `test_experiment_run.py` | 32 | Real configured fits, owned generation/import, failure preservation, all model families, checkpoints, CSV losses, saved plots and portable run metadata |
 | `test_execution_settings.py` | 43 | Node/device selection, CUDA visibility, automatic and explicit environments, rank consistency, cyclic Slurm placement and failure before generation |
 | `test_experiment_distributed.py` | 15 | Real local and torchrun CLI launches, simulated node ranks, rank-zero generation, execution metadata, exact validation means and launch mismatch refusal |
-| `test_benchmark.py` | 42 | Complete case/model/history/fold expansion, explicit shared shearlet schedule, numerical recipe and model construction, shared preparation, saved fold rotation and refusal of mismatched data/settings |
-| `test_benchmark_run.py` | 19 | Sixteen real scalar/wave fits, shared folds, pair isolation, checkpoint relocation, saved losses/plots, worker isolation and local/external two-rank launches |
+| `test_benchmark.py` | 45 | Complete case/model/history/fold expansion, explicit shared shearlet schedule, numerical recipe and model construction, shared preparation, saved fold rotation and refusal of mismatched data/settings |
+| `test_benchmark_run.py` | 20 | Sixteen real scalar/wave fits, shared folds, pair isolation, checkpoint relocation, saved losses/plots, worker isolation and local/external two-rank launches |
 | `test_rollout.py` | 7 | Multichannel autoregressive feedback, inference mode, nonfinite forecasts, Euclidean and absolute errors, windowed SSIM and degenerate references |
 | `test_rollout_plots.py` | 3 | Numerical fields and signed errors on shared scales, grid orientation, PNG snapshots and GIF frame timing |
-| `test_evaluate.py` | 5 | Held-out checkpoint rollouts, common forecast times, validation-based model selection, shared numerical references and per-fit and comparison media |
+| `test_evaluate.py` | 8 | Held-out checkpoint rollouts, forecast times, validation-based selection, shared references, comparison media, inference devices and case indices |
 | `test_modules.py` | 2 | Optional dependency boundaries and independence of reusable layers from complete models |
 | `test_package.py` | 32 | Models, banks, transport, U/IU updates, coverage plots, Lightning optimization and benchmark expansion from installed wheels and rebuilt source archives, including optional dependency metadata and test documentation |
 
@@ -108,14 +108,14 @@ environment.
 | EX04 | 43 | Hardware-independent parsing, runtime GPU selection, node counts, launcher/environment policy and external rank checks |
 | ED01 | 7 | Rank-zero generation, two-rank fitting, unique-pair validation scores and padding rejection |
 | ED02 | 8 | Explicit Lightning environment, actual torchrun, simulated nodes, execution metadata, once-only generation and pre-generation launch mismatch refusal |
-| BM01 | 32 | All 600 requested configurations, explicit SNO/LSNO shear schedule, actual recipe sampling and model construction, channel/residual contracts, independent settings and pre-generation validation |
+| BM01 | 35 | Zero-based case selection, batch size and patience, all 600 requested configurations, explicit SNO/LSNO shear schedule, actual recipe sampling and model construction, channel/residual contracts, independent settings and pre-generation validation |
 | BM02 | 10 | Once-per-case generation, disjoint 30/10/10 roles, validation and test coverage over five folds, portable settings, verified reuse and refusal of changed/corrupt shared data |
 | BM03 | 11 | All model/history scalar/wave fits, actual updates, shared scientific files and memberships, pair lineage, metrics/plots and relocation without prediction changes |
-| BM04 | 8 | Explicit worker subprocesses, failure propagation, preparation-only operation, coordinator guards, dry-run and actual local/torchrun two-rank fits |
+| BM04 | 9 | Shared output roots for case array tasks, explicit worker subprocesses, failure propagation, preparation-only operation, coordinator guards, dry-run and actual local/torchrun two-rank fits |
 | RO01 | 3 | Autoregressive updates across histories and channels, inference context and nonfinite forecasts |
 | RO02 | 4 | Independent L2, relative L2, MAE and local SSIM answers, including zero references and small grids |
 | RP01 | 3 | Rectangular field orientation, fixed color scales, timed GIF frames and shape validation |
-| EV01 | 5 | Checkpoint restoration, test-only scoring, cross-model reference selection and paired image/animation outputs |
+| EV01 | 8 | Checkpoint restoration, test-only scoring, cross-model reference selection, paired image/animation outputs and API/CLI device and case selection |
 
 ## Run
 
@@ -526,6 +526,11 @@ derivatives and native integration are tested; successful training on a PDE
 dataset remains a separate empirical question.
 
 ## Recorded verification
+
+The case-index checks BM01ag–BM01ai, BM04f and BM04i passed on CPU. They
+cover all 15 case indices, invalid selections, batch size and patience, a
+CLI dry run and two coordinators publishing beneath the same output root.
+The launch check records the selected worker commands after real preparation.
 
 ### Autoregressive rollout evaluation
 

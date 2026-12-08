@@ -1180,25 +1180,48 @@ python -m spectralop.training.benchmark examples/all_problems.json
 python -m spectralop.training.benchmark examples/all_problems.json --case diffusion_isotropic
 ```
 
-`--case` may be repeated. The supplied case names and scientific settings are:
+`--case` may be repeated. To select one case by its zero-based position in the
+JSON `cases` list, use `--case-index`. For example, `--case-index 0 --dry-run`
+prints just the 40 turbulence fit configurations.
 
-| Case | Problem and variant |
-| --- | --- |
-| `diffusion_isotropic` | Diffusion, tensor eigenvalue ratio 1. |
-| `diffusion_anisotropic` | Diffusion, tensor eigenvalue ratio 8. |
-| `wave_isotropic` | Wave displacement and velocity, tensor eigenvalue ratio 1. |
-| `wave_anisotropic` | Wave displacement and velocity, tensor eigenvalue ratio 8. |
-| `advection_fourier` | Constant-velocity advection of a sampled Fourier field. |
-| `advection_bent_ridge` | Constant-velocity advection of a bent ridge. |
-| `advection_anisotropic_ridge` | Constant-velocity advection of an anisotropic ridge. |
-| `burgers_inviscid` | Burgers with Fourier initial conditions and viscosity 0. |
-| `burgers_viscous` | Burgers with Fourier initial conditions and viscosity 0.02. |
-| `sheared_stripes` | Shear advection of sampled stripes. |
-| `navier_stokes` | Navier–Stokes vorticity with Fourier initial conditions and viscosity 0.001. |
-| `euler_vortex_patches` | Euler vortex patches with periodic remapping. |
-| `polygonal_shocks` | Inviscid Burgers with angular-sector initial conditions. |
-| `spiral_shocks` | Burgers with spiral-front initial conditions and viscosity 0.0005. |
-| `turbulence` | Decaying Navier–Stokes turbulence with an energy-spectrum sampler and viscosity 0.0001. |
+The Python API accepts the same index through `case_index`.
+
+```python
+from spectralop.training.benchmark import run_benchmark
+
+run_benchmark("examples/all_problems.json", case_index=0)
+```
+
+| Index | Case | Problem and variant |
+| ---: | --- | --- |
+| 0 | `turbulence` | Decaying Navier–Stokes turbulence with an energy-spectrum sampler and viscosity 0.0001. |
+| 1 | `navier_stokes` | Navier–Stokes vorticity with Fourier initial conditions and viscosity 0.001. |
+| 2 | `euler_vortex_patches` | Euler vortex patches with periodic remapping. |
+| 3 | `burgers_inviscid` | Burgers with Fourier initial conditions and viscosity 0. |
+| 4 | `burgers_viscous` | Burgers with Fourier initial conditions and viscosity 0.02. |
+| 5 | `polygonal_shocks` | Inviscid Burgers with angular-sector initial conditions. |
+| 6 | `spiral_shocks` | Burgers with spiral-front initial conditions and viscosity 0.0005. |
+| 7 | `sheared_stripes` | Shear advection of sampled stripes. |
+| 8 | `diffusion_isotropic` | Diffusion, tensor eigenvalue ratio 1. |
+| 9 | `diffusion_anisotropic` | Diffusion, tensor eigenvalue ratio 8. |
+| 10 | `wave_isotropic` | Wave displacement and velocity, tensor eigenvalue ratio 1. |
+| 11 | `wave_anisotropic` | Wave displacement and velocity, tensor eigenvalue ratio 8. |
+| 12 | `advection_fourier` | Constant-velocity advection of a sampled Fourier field. |
+| 13 | `advection_bent_ridge` | Constant-velocity advection of a bent ridge. |
+| 14 | `advection_anisotropic_ridge` | Constant-velocity advection of an anisotropic ridge. |
+
+To pass an existing zero-based Slurm array ID to the benchmark, run the
+following command from the package directory.
+
+```sh
+python -m spectralop.training.benchmark examples/all_problems.json \
+  --case-index "$SLURM_ARRAY_TASK_ID"
+```
+
+All cases use the JSON `output_dir`, resolved relative to the JSON file.
+Each task writes to `<output_dir>/<case>/`, with its fits under `runs/`
+inside that case folder. Choose a fresh `output_dir` if previous fit
+configurations there used different batch-size or early-stopping settings.
 
 All cases save **50 float32 trajectories on a 256 × 256 grid**, with `T: 100`,
 `dt: 0.01` and `stride: 1`: frame times run from **0.00 through 0.99**.
@@ -1230,10 +1253,11 @@ Edit the JSON to change the experiment:
 | `histories` | Input frame counts, `[1, 5]`. |
 | `models` | Builder parameters for each requested model; the example uses 16 hidden channels and four correction layers. |
 | `training` | MSE with AdamW, learning rate 0.001 and weight decay 0.0001. |
-| `loader` | Batch size 2 **per rank**, with zero loader workers. |
-| `trainer` | 100 epochs, eight GPUs on one node, accumulation 1, clipping 0 and `deterministic: false`. |
+| `loader` | Batch size 32 **per GPU**, giving 256 examples per full eight-GPU training step, with zero loader workers. |
+| `trainer` | Up to 100 epochs, eight GPUs on one node, accumulation 1, clipping 0 and `deterministic: false`. |
+| `early_stopping` | Patience 30. Each fit stops after 30 consecutive validation checks without an improvement in validation loss. |
 
-The example disables early stopping and scheduling. FNO and LFNO use
+The example uses a fixed learning rate. FNO and LFNO use
 `n_modes: [32, 32]` in their correction cores, while SNO and LSNO construct
 their shearlet banks on the full grid, both with the explicit directional
 schedule `shears: [1, 1, 2, 2, 4, 4, 8]`. This schedule controls the bank's
@@ -1309,12 +1333,9 @@ torchrun --standalone --nnodes=1 --nproc-per-node=2 \
   -m spectralop.training.benchmark runs/all-problems-kfold/diffusion_isotropic/runs/fno-history-1-fold-0/config.json --worker
 ```
 
-Slurm launches likewise use `--worker`, one task per configured device and
-matching node/rank counts. Run the coordinator once outside distributed worker
-environments; launching the whole campaign through `torchrun` or `srun` is
-refused. Multi-node training requires preparation followed by external worker
-launches. Shared paths and launch-environment rules are the same as for the
-single-run trainer.
+For a single fit distributed across multiple nodes by Slurm, launch
+`--worker` with one task per configured device and matching node/rank counts.
+A case selected with `--case-index` uses the standard benchmark coordinator.
 
 The full example needs approximately **20.75 GiB for raw trajectory fields**:
 13 scalar cases and two wave cases with two channels. Coordinates, provenance,
@@ -1334,13 +1355,28 @@ python -m spectralop.training.evaluate examples/all_problems.json \
   --output runs/rollout-evaluation --steps 10 40 95
 ```
 
+To evaluate one problem, pass the same benchmark JSON and zero-based case
+index used for training. Each array task writes its selected case under the
+shared evaluation output directory.
+
+```sh
+python -m spectralop.training.evaluate examples/all_problems.json \
+  --case-index "$SLURM_ARRAY_TASK_ID" --output runs/rollout-evaluation
+```
+
+For example, `--case-index 0` selects turbulence. The Python API accepts
+`evaluate("examples/all_problems.json", case_index=0)`.
+
 The input can also be a campaign directory, a case directory or a single
 finished fit. Use `--case diffusion_isotropic` to select one case,
-`--device cuda:0` for GPU inference, `--horizon 20` for a shorter forecast,
+`--device cuda:1` to choose a specific visible GPU, `--horizon 20` for a shorter forecast,
 and `--fps 6` for a slower animation. Snapshot steps are one-based forecast
 leads and must fit the horizon. With no step selection, long rollouts show
 steps 10, 40 and 95. Short rollouts show early, intermediate and final steps.
-The GIF includes every forecast step. The default device is CPU.
+The GIF includes every forecast step. By default, evaluation runs model inference
+on the first CUDA GPU visible to PyTorch (`cuda:0`) and uses CPU when CUDA is
+unavailable. The evaluator prints its selected device at startup. Use `--device cpu`
+to request CPU inference explicitly. Metric calculations and image rendering use the CPU.
 
 **Test rollouts.** Each completed fit restores its checkpoint with the lowest
 saved validation loss. The evaluator verifies the preparation identity and
