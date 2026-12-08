@@ -4,6 +4,9 @@ Saved roles are selected before slicing. Each train/validation trajectory yields
 all next-frame pairs for the configured history, without normalization. The
 pairing module snapshots each selected trajectory once and copies windows only
 when accessed. Test fields supply no fitting pairs.
+Lightning's distributed sampler may repeat pairs to give every rank the same
+sample count. Validation loss includes these repetitions; it is not necessarily
+the mean over unique validation pairs. Padding never changes saved fold roles.
 
 Each fresh experiment owns a complete Datum preparation at its root. An existing
 source is verified and copied independently; a missing source is generated
@@ -96,14 +99,6 @@ def _select_fold(plan, index):
     return plan.folds[index]
 
 
-def _check_validation_count(dataset, world_size):
-    """Reject pair counts that would require distributed validation padding."""
-    if len(dataset) % world_size:
-        raise ValueError(
-            "validation pair count must be divisible by total world size; use fewer workers"
-        )
-
-
 def _check_model_dimensions(parameters, description):
     """Require model channels and any fixed grid to match the complete field."""
     channels, height, width = description["shape"]
@@ -189,7 +184,6 @@ class TrajectoryData(pl.LightningDataModule):
         self.datasets, description = trajectory_pairs(
             records, fold, field=data["field"], history=data["history"],
         )
-        _check_validation_count(self.datasets["val"], self.trainer.world_size)
         _check_model_dimensions(self.config["model"]["parameters"], description)
         self.summary = _data_summary(
             root, preparation, fold, data, description, self.datasets,

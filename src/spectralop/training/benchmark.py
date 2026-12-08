@@ -147,8 +147,8 @@ def _case_runs(config, case, base):
     return runs
 
 
-def _check_pair_counts(config, devices):
-    """Reject empty roles and distributed validation padding before simulation."""
+def _check_benchmark_split(config):
+    """Require one holdout with at least one trajectory in each role."""
     data = config["data"]
     split = data["generate"]["split"]
     if split["policy"] != "repeated_holdout" or split["n_repeats"] != 1:
@@ -156,13 +156,6 @@ def _check_pair_counts(config, devices):
     train = data["generate"]["source"]["n_records"] - split["n_val_groups"] - split["n_test_groups"]
     if min(train, split["n_val_groups"], split["n_test_groups"]) < 1:
         raise ValueError("benchmark requires at least one trajectory in each role")
-    if devices == -1:
-        return  # Resolve all-visible GPU selection before starting simulation.
-    count = len(devices) if isinstance(devices, list) else devices
-    world = count * config["trainer"]["num_nodes"]
-    frames = data["generate"]["source"]["parameters"]["T"]
-    if split["n_val_groups"] * (frames - data["history"]) % world:
-        raise ValueError("validation pair count must be divisible by total world size; use fewer workers")
 
 
 def expand_benchmark(path, *, cases=None):
@@ -186,7 +179,7 @@ def expand_benchmark(path, *, cases=None):
         if case["name"] in selected:
             runs.extend(_case_runs(config, case, path.parent))
     for run in runs:
-        _check_pair_counts(run, run["trainer"]["devices"])
+        _check_benchmark_split(run)
     return runs
 
 
@@ -271,7 +264,7 @@ def train_benchmark_run(path):
     path = Path(path).resolve()
     config = _resolve_run(read_json(path), path.parent)
     options = trainer_options(config["trainer"])
-    _check_pair_counts(config, options["devices"])
+    _check_benchmark_split(config)
     pl.seed_everything(config["seed"], workers=True)
     model = _build_model(config["model"])
     module = OperatorModule(model, **config["training"])
@@ -285,13 +278,31 @@ def train_benchmark_run(path):
     return output
 
 
-def _check_coordinator():
-    """Keep a distributed worker from preparing or launching the whole matrix."""
-    if any(name in os.environ for name in ("LOCAL_RANK", "RANK", "SLURM_PROCID")):
-        raise ValueError("launch the coordinator once; use --worker for external distributed launches")
-    for name in ("WORLD_SIZE", "SLURM_NTASKS"):
+def _check_coordinator(*, lightning_launcher):
+    """Require one parent, honoring explicit Lightning ownership of its workers.
+
+    With lightning_launcher=True, a notebook may inherit Slurm task counts and
+    SLURM_PROCID=0 while Lightning launches the configured GPU/CPU workers.
+    Nonzero Slurm ranks and PyTorch worker identities still cannot coordinate
+    the matrix. Read the environment without clearing scheduler information.
+    """
+    worker_names = ("LOCAL_RANK", "RANK")
+    count_names = ("WORLD_SIZE",)
+    if not lightning_launcher:
+        worker_names += ("SLURM_PROCID",)
+        count_names += ("SLURM_NTASKS",)
+    guidance = (
+        "launch the coordinator once; use --worker with a published run config "
+        "for external distributed launches"
+    )
+    for name in worker_names:
+        if name in os.environ:
+            raise ValueError(f"{name}={os.environ[name]!r}: {guidance}")
+    for name in count_names:
         if int(os.environ.get(name, "1")) != 1:
-            raise ValueError("launch the coordinator once; use --worker for external distributed launches")
+            raise ValueError(f"{name}={os.environ[name]!r}: {guidance}")
+    if lightning_launcher and int(os.environ.get("SLURM_PROCID", "0")) != 0:
+        raise ValueError(f"SLURM_PROCID={os.environ['SLURM_PROCID']!r}: {guidance}")
 
 
 def run_benchmark(path, *, cases=None, prepare_only=False):
@@ -301,14 +312,12 @@ def run_benchmark(path, *, cases=None, prepare_only=False):
     matching data can be reused. Use --prepare-only and run each published
     configuration with --worker when scheduling multi-node or separate jobs.
     """
-    _check_coordinator()
     runs = expand_benchmark(path, cases=cases)
+    _check_coordinator(lightning_launcher=runs[0]["trainer"]["lightning_launcher"])
     if not prepare_only:
         if runs[0]["trainer"]["num_nodes"] != 1:
             raise ValueError("multi-node training requires --prepare-only then an external --worker launch")
-        options = trainer_options(runs[0]["trainer"])
-        for config in runs:
-            _check_pair_counts(config, options["devices"])
+        trainer_options(runs[0]["trainer"])
     # Check numerical model arguments before spending time on simulation.
     checked = set()
     for config in runs:

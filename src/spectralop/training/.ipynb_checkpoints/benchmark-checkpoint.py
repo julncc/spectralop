@@ -1,0 +1,363 @@
+"""Train a matrix of models and input histories on shared generated experiments.
+
+Each case owns one Datum preparation and one saved whole-trajectory holdout.
+Its runs share those arrays and memberships, with independent settings, models,
+metrics and plots under runs/<model>-history-<length>. The coordinator launches
+fits sequentially in separate processes so Lightning workers enter only one fit.
+Use --dry-run to inspect the matrix, or --prepare-only before launching individual
+run configurations with --worker through an external distributed launcher.
+"""
+
+import argparse
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import subprocess
+import sys
+
+from datum.preparation import load_prepared
+import lightning.pytorch as pl
+
+from ..utils import _check_integer, _finite_number, read_json, write_json
+from .callbacks import (
+    RunMetadata, _execution_info, _package_versions, training_callbacks,
+)
+from .configuration import (
+    _data_settings, _experiment_settings, _loader_settings, _model_settings,
+    _settings, _stopping_settings, _trainer_settings, _training_settings,
+)
+from .devices import trainer_options
+from .module import OperatorModule
+from .runner import _build_model, _build_trainer, _save_result
+from .trajectory_data import (
+    TrajectoryData, _check_generation_request, _generate_preparation,
+)
+
+
+def _resolve_run(values, base):
+    """Reuse training section contracts while allowing shared preparation paths."""
+    config = _experiment_settings(values, base)
+    config["data"] = _data_settings(config["data"], base, config["output_dir"])
+    config["model"] = _model_settings(config["model"])
+    config["training"] = _training_settings(config["training"])
+    config["loader"] = _loader_settings(config["loader"])
+    config["trainer"] = _trainer_settings(config["trainer"])
+    config["early_stopping"] = _stopping_settings(config["early_stopping"])
+    output = Path(config["output_dir"])
+    if output.parent.name != "runs" or output.parent.parent != Path(config["data"]["path"]):
+        raise ValueError("benchmark output_dir must be data.path/runs/<run-name>")
+    return json.loads(json.dumps(config, allow_nan=False))
+
+
+def _case_settings(values):
+    """Validate names used as directory components and declared field channels."""
+    case = _settings(values, ("name", "problem", "channels", "parameters"), {}, "case")
+    if not isinstance(case["name"], str) or not re.fullmatch(r"[a-z][a-z0-9_]*", case["name"]):
+        raise ValueError("case.name must start with a lowercase letter and use letters, digits or _")
+    _check_integer(case["channels"], "case.channels")
+    if not isinstance(case["parameters"], dict):
+        raise TypeError("case.parameters must be a JSON object")
+    return case
+
+
+def _benchmark_settings(values):
+    """Require an explicit, nonempty matrix and a single repeated holdout."""
+    config = _settings(
+        values,
+        ("version", "output_dir", "seed", "data", "histories", "models", "cases", "trainer"),
+        {"training": {}, "loader": {}, "early_stopping": None}, "benchmark",
+    )
+    data = _settings(
+        config["data"], ("n_records", "generation_seed", "parameters", "split"),
+        {"workers": 1}, "benchmark.data",
+    )
+    parameters = data["parameters"]
+    if not isinstance(parameters, dict) or not {"N", "T", "dt"} <= parameters.keys():
+        raise ValueError("benchmark.data.parameters must specify N, T and dt")
+    for key in ("N", "T"):
+        _check_integer(parameters[key], f"data.parameters.{key}")
+    _finite_number(parameters["dt"], "data.parameters.dt", positive=True)
+    histories = config["histories"]
+    if not isinstance(histories, list) or not histories:
+        raise ValueError("histories must be a nonempty list")
+    for history in histories:
+        _check_integer(history, "history")
+        if history >= parameters["T"]:
+            raise ValueError("each history must be smaller than T")
+    if len(set(histories)) != len(histories):
+        raise ValueError("histories must be unique")
+    if not isinstance(config["models"], dict) or not config["models"]:
+        raise ValueError("models must be a nonempty JSON object")
+    if not isinstance(config["cases"], list) or not config["cases"]:
+        raise ValueError("cases must be a nonempty list")
+    cases = [_case_settings(value) for value in config["cases"]]
+    if len({case["name"] for case in cases}) != len(cases):
+        raise ValueError("case names must be unique")
+    return {**config, "data": data, "cases": cases}
+
+
+def _model_parameters(name, values, *, channels, history, size):
+    """Derive channel packing and select the newest frame for residual models."""
+    if not isinstance(values, dict):
+        raise TypeError(f"models.{name} must be a JSON object")
+    derived = {"in_channels", "out_channels", "size", "residual_channels"}
+    if derived & values.keys():
+        raise ValueError(f"models.{name} must not set derived parameters: {sorted(derived & values.keys())}")
+    parameters = {**values, "in_channels": history * channels, "out_channels": channels}
+    if name in ("sno", "lsno", "lfno"):
+        parameters["size"] = [size, size]
+    if name in ("lsno", "lfno"):
+        parameters["residual_channels"] = list(range((history - 1) * channels, history * channels))
+    return parameters
+
+
+def _case_runs(config, case, base):
+    """Expand one case without changing shared generation or split settings."""
+    data = config["data"]
+    overlap = data["parameters"].keys() & case["parameters"].keys()
+    if overlap:
+        raise ValueError(f"case parameters must not override common parameters: {sorted(overlap)}")
+    root = base / config["output_dir"] / case["name"]
+    source = {
+        "source_id": case["name"], "provider": "datum", "problem": case["problem"],
+        "n_records": data["n_records"], "generation_seed": data["generation_seed"],
+        "parameters": {**data["parameters"], **case["parameters"]},
+    }
+    runs = []
+    for name, parameters in config["models"].items():
+        for history in config["histories"]:
+            run = {
+                key: config[key] for key in (
+                    "version", "seed", "training", "loader", "trainer", "early_stopping",
+                )
+            }
+            run["output_dir"] = str(root / "runs" / f"{name}-history-{history}")
+            run["data"] = {
+                "path": str(root), "fold": 0, "field": "state", "history": history,
+                "generate": {"source": source, "split": data["split"], "workers": data["workers"]},
+            }
+            run["model"] = {"name": name, "parameters": _model_parameters(
+                name, parameters, channels=case["channels"], history=history,
+                size=data["parameters"]["N"],
+            )}
+            runs.append(_resolve_run(run, base))
+    return runs
+
+
+def _check_benchmark_split(config):
+    """Require one holdout with at least one trajectory in each role."""
+    data = config["data"]
+    split = data["generate"]["split"]
+    if split["policy"] != "repeated_holdout" or split["n_repeats"] != 1:
+        raise ValueError("benchmark requires repeated_holdout with n_repeats=1")
+    train = data["generate"]["source"]["n_records"] - split["n_val_groups"] - split["n_test_groups"]
+    if min(train, split["n_val_groups"], split["n_test_groups"]) < 1:
+        raise ValueError("benchmark requires at least one trajectory in each role")
+
+
+def expand_benchmark(path, *, cases=None):
+    """Return resolved per-run configurations without I/O beyond reading JSON.
+
+    Common numerical parameters apply to every case. A case cannot override
+    them. Declared channels determine model shapes and are checked against the
+    actual saved fields before fitting. All models reuse each case's source and
+    split seeds. A history H creates T-H pairs per trajectory after role selection.
+    """
+    path = Path(path).resolve()
+    config = _benchmark_settings(read_json(path))
+    if not isinstance(config["output_dir"], str) or not config["output_dir"].strip():
+        raise ValueError("output_dir must be a nonblank path string")
+    selected = {case["name"] for case in config["cases"]} if cases is None else set(cases)
+    unknown = selected - {case["name"] for case in config["cases"]}
+    if unknown or not selected:
+        raise ValueError(f"select known case names; unknown: {sorted(unknown)}")
+    runs = []
+    for case in config["cases"]:
+        if case["name"] in selected:
+            runs.extend(_case_runs(config, case, path.parent))
+    for run in runs:
+        _check_benchmark_split(run)
+    return runs
+
+
+def _portable_run(config):
+    """Keep a run reloadable after moving its complete problem directory."""
+    saved = deepcopy(config)
+    saved["output_dir"] = "."
+    saved["data"]["path"] = "../.."
+    return saved
+
+
+def _write_matching(path, value):
+    """Reuse identical settings, but never replace a different configuration."""
+    if path.exists():
+        actual = json.dumps(read_json(path), sort_keys=True, allow_nan=False)
+        expected = json.dumps(value, sort_keys=True, allow_nan=False)
+        if actual != expected:
+            raise ValueError(f"existing configuration differs: {path}")
+    else:
+        write_json(path, value)
+
+
+def prepare_benchmark(runs):
+    """Prepare each case once and publish the portable settings for every fit.
+
+    Existing preparations must pass Datum's array checks and match the requested
+    source and split exactly. Neither their folds nor scientific files change.
+    This operation does not probe GPUs or launch training.
+    """
+    prepared = set()
+    for config in runs:
+        root = Path(config["data"]["path"])
+        generate = config["data"]["generate"]
+        if root not in prepared:
+            if root.exists():
+                load_prepared(root)
+            else:
+                root.parent.mkdir(parents=True, exist_ok=True)
+                _generate_preparation(generate, root)
+            prepared.add(root)
+        _check_generation_request(read_json(root / "preparation.json"), generate)
+        output = Path(config["output_dir"])
+        output.mkdir(parents=True, exist_ok=True)
+        _write_matching(output / "config.json", _portable_run(config))
+
+
+class _SharedTrajectoryData(TrajectoryData):
+    """Reuse trajectory validation and pairing while keeping one preparation."""
+
+    def __init__(self, config):
+        self.run_config = deepcopy(config)
+        prepared = deepcopy(config)
+        prepared["output_dir"] = config["data"]["path"]
+        super().__init__(prepared)
+
+    def prepare_data(self):
+        """Reserve this fit on rank zero; completed or partial fits cannot rerun."""
+        write_json(Path(self.run_config["output_dir"]) / "request.json", self.run_config)
+
+
+class _SharedRunMetadata(pl.Callback):
+    """Record shared-data paths alongside the ordinary runtime and pair lineage."""
+
+    def __init__(self, config):
+        self.config = config
+
+    def on_fit_start(self, trainer, module):
+        if trainer.is_global_zero:
+            write_json(Path(self.config["output_dir"]) / "run.json", {
+                "configuration": _portable_run(self.config),
+                "data": trainer.datamodule.summary,
+                "world_size": trainer.world_size,
+                "execution": _execution_info(trainer),
+                "precision": "32-true",
+                "versions": _package_versions(),
+                "python": platform.python_version(),
+            })
+
+
+def train_benchmark_run(path):
+    """Fit one published run; external launchers may invoke this on every rank."""
+    path = Path(path).resolve()
+    config = _resolve_run(read_json(path), path.parent)
+    options = trainer_options(config["trainer"])
+    _check_benchmark_split(config)
+    pl.seed_everything(config["seed"], workers=True)
+    model = _build_model(config["model"])
+    module = OperatorModule(model, **config["training"])
+    callbacks, checkpoint = training_callbacks(config)
+    callbacks = [callback for callback in callbacks if not isinstance(callback, RunMetadata)]
+    callbacks.insert(0, _SharedRunMetadata(config))
+    output = Path(config["output_dir"])
+    trainer = _build_trainer(output, options, callbacks)
+    trainer.fit(module, datamodule=_SharedTrajectoryData(config))
+    _save_result(output, trainer, checkpoint, config["training"]["loss"])
+    return output
+
+
+def _check_coordinator(*, lightning_launcher):
+    """Require one parent, honoring explicit Lightning ownership of its workers.
+
+    With lightning_launcher=True, a notebook may inherit Slurm task counts and
+    SLURM_PROCID=0 while Lightning launches the configured GPU/CPU workers.
+    Nonzero Slurm ranks and PyTorch worker identities still cannot coordinate
+    the matrix. Read the environment without clearing scheduler information.
+    """
+    worker_names = ("LOCAL_RANK", "RANK")
+    count_names = ("WORLD_SIZE",)
+    if not lightning_launcher:
+        worker_names += ("SLURM_PROCID",)
+        count_names += ("SLURM_NTASKS",)
+    guidance = (
+        "launch the coordinator once; use --worker with a published run config "
+        "for external distributed launches"
+    )
+    for name in worker_names:
+        if name in os.environ:
+            raise ValueError(f"{name}={os.environ[name]!r}: {guidance}")
+    for name in count_names:
+        if int(os.environ.get(name, "1")) != 1:
+            raise ValueError(f"{name}={os.environ[name]!r}: {guidance}")
+    if lightning_launcher and int(os.environ.get("SLURM_PROCID", "0")) != 0:
+        raise ValueError(f"SLURM_PROCID={os.environ['SLURM_PROCID']!r}: {guidance}")
+
+
+def run_benchmark(path, *, cases=None, prepare_only=False):
+    """Prepare cases and launch sequential fits, stopping at the first failure.
+
+    There is no automatic resume or overwrite. Existing untrained settings and
+    matching data can be reused. Use --prepare-only and run each published
+    configuration with --worker when scheduling multi-node or separate jobs.
+    """
+    runs = expand_benchmark(path, cases=cases)
+    _check_coordinator(lightning_launcher=runs[0]["trainer"]["lightning_launcher"])
+    if not prepare_only:
+        if runs[0]["trainer"]["num_nodes"] != 1:
+            raise ValueError("multi-node training requires --prepare-only then an external --worker launch")
+        trainer_options(runs[0]["trainer"])
+    # Check numerical model arguments before spending time on simulation.
+    checked = set()
+    for config in runs:
+        identity = json.dumps(config["model"], sort_keys=True)
+        if identity not in checked:
+            _build_model(config["model"])
+            checked.add(identity)
+    for root in dict.fromkeys(config["data"]["path"] for config in runs):
+        selected = [config for config in runs if config["data"]["path"] == root]
+        print(f"Preparing {root}", flush=True)
+        prepare_benchmark(selected)
+        if not prepare_only:
+            for config in selected:
+                print(f"Training {config['output_dir']}", flush=True)
+                subprocess.run([
+                    sys.executable, "-m", "spectralop.training.benchmark",
+                    str(Path(config["output_dir"]) / "config.json"), "--worker",
+                ], check=True)
+    return runs
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path, help="benchmark JSON, or a published run JSON with --worker")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="print resolved runs without generating or training")
+    mode.add_argument("--prepare-only", action="store_true", help="prepare shared data and publish run configurations")
+    mode.add_argument("--worker", action="store_true", help="fit one published run configuration")
+    parser.add_argument("--case", action="append", help="select a case name; may be repeated")
+    args = parser.parse_args()
+    if args.worker:
+        if args.case:
+            parser.error("--case applies to the benchmark coordinator, not --worker")
+        train_benchmark_run(args.config)
+    elif args.dry_run:
+        runs = expand_benchmark(args.config, cases=args.case)
+        print(json.dumps(runs, indent=2, allow_nan=False))
+    else:
+        run_benchmark(args.config, cases=args.case, prepare_only=args.prepare_only)
+
+
+if __name__ == "__main__":
+    main()

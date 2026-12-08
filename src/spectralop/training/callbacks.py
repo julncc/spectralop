@@ -26,12 +26,13 @@ def _package_versions():
     """Record installed versions; direct source imports may have no metadata."""
     versions = {
         name: version(name)
-        for name in ("torch", "neuraloperator", "lightning", "numpy", "datum")
+        for name in ("torch", "neuraloperator", "lightning", "numpy")
     }
-    try:
-        versions["spectralop"] = version("spectralop")
-    except PackageNotFoundError:
-        versions["spectralop"] = None
+    for name in ("datum", "spectralop"):
+        try:
+            versions[name] = version(name)
+        except PackageNotFoundError:
+            versions[name] = None
     return versions
 
 
