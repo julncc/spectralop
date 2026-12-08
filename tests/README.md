@@ -1,6 +1,6 @@
 # Correctness tests
 
-The suite has 830 test methods. Each describes one observable behavior with a
+The suite has 847 test methods. Each describes one observable behavior with a
 concrete Given / When / Expect / Why rationale. Parameter tables vary inputs
 for the same rule. Spectral tolerances reflect float32 FFT roundoff; transport
 tolerances account for interpolation arithmetic in the tested dtype. Native
@@ -30,8 +30,11 @@ environment.
 | `test_experiment_run.py` | 32 | Real configured fits, owned generation/import, failure preservation, all model families, checkpoints, CSV losses, saved plots and portable run metadata |
 | `test_execution_settings.py` | 43 | Node/device selection, CUDA visibility, automatic and explicit environments, rank consistency, cyclic Slurm placement and failure before generation |
 | `test_experiment_distributed.py` | 15 | Real local and torchrun CLI launches, simulated node ranks, rank-zero generation, execution metadata, exact validation means and launch mismatch refusal |
-| `test_benchmark.py` | 40 | Complete case/model/history expansion, explicit shared shearlet schedule, numerical recipe and model construction, shared preparation, immutable saved roles and refusal of mismatched data/settings |
+| `test_benchmark.py` | 42 | Complete case/model/history/fold expansion, explicit shared shearlet schedule, numerical recipe and model construction, shared preparation, saved fold rotation and refusal of mismatched data/settings |
 | `test_benchmark_run.py` | 19 | Sixteen real scalar/wave fits, shared folds, pair isolation, checkpoint relocation, saved losses/plots, worker isolation and local/external two-rank launches |
+| `test_rollout.py` | 7 | Multichannel autoregressive feedback, inference mode, nonfinite forecasts, Euclidean and absolute errors, windowed SSIM and degenerate references |
+| `test_rollout_plots.py` | 3 | Numerical fields and signed errors on shared scales, grid orientation, PNG snapshots and GIF frame timing |
+| `test_evaluate.py` | 5 | Held-out checkpoint rollouts, common forecast times, validation-based model selection, shared numerical references and per-fit and comparison media |
 | `test_modules.py` | 2 | Optional dependency boundaries and independence of reusable layers from complete models |
 | `test_package.py` | 32 | Models, banks, transport, U/IU updates, coverage plots, Lightning optimization and benchmark expansion from installed wheels and rebuilt source archives, including optional dependency metadata and test documentation |
 
@@ -105,10 +108,14 @@ environment.
 | EX04 | 43 | Hardware-independent parsing, runtime GPU selection, node counts, launcher/environment policy and external rank checks |
 | ED01 | 7 | Rank-zero generation, two-rank fitting, unique-pair validation scores and padding rejection |
 | ED02 | 8 | Explicit Lightning environment, actual torchrun, simulated nodes, execution metadata, once-only generation and pre-generation launch mismatch refusal |
-| BM01 | 31 | All 120 requested configurations, explicit SNO/LSNO shear schedule, actual recipe sampling and model construction, channel/residual contracts, independent settings and pre-generation validation |
-| BM02 | 9 | Once-per-case generation, disjoint 30/10/10 roles, portable settings, verified reuse and refusal of changed/corrupt shared data |
+| BM01 | 32 | All 600 requested configurations, explicit SNO/LSNO shear schedule, actual recipe sampling and model construction, channel/residual contracts, independent settings and pre-generation validation |
+| BM02 | 10 | Once-per-case generation, disjoint 30/10/10 roles, validation and test coverage over five folds, portable settings, verified reuse and refusal of changed/corrupt shared data |
 | BM03 | 11 | All model/history scalar/wave fits, actual updates, shared scientific files and memberships, pair lineage, metrics/plots and relocation without prediction changes |
 | BM04 | 8 | Explicit worker subprocesses, failure propagation, preparation-only operation, coordinator guards, dry-run and actual local/torchrun two-rank fits |
+| RO01 | 3 | Autoregressive updates across histories and channels, inference context and nonfinite forecasts |
+| RO02 | 4 | Independent L2, relative L2, MAE and local SSIM answers, including zero references and small grids |
+| RP01 | 3 | Rectangular field orientation, fixed color scales, timed GIF frames and shape validation |
+| EV01 | 5 | Checkpoint restoration, test-only scoring, cross-model reference selection and paired image/animation outputs |
 
 ## Run
 
@@ -151,6 +158,13 @@ also require setuptools and wheel. They build in temporary copies, install
 with `--no-index --no-deps`, and run outside the checkout. Their subprocesses
 use one CPU thread so tiny numerical checks do not incur large thread overhead.
 No network access is needed after dependencies are installed.
+
+Run the rollout, metric, rendering and evaluator checks from the package directory.
+
+```sh
+python -B -m unittest discover -s tests -p 'test_rollout*.py' -v
+python -B -m unittest discover -s tests -p test_evaluate.py -v
+```
 
 ## Independent answers and evidence limits
 
@@ -512,6 +526,29 @@ derivatives and native integration are tested; successful training on a PDE
 dataset remains a separate empirical question.
 
 ## Recorded verification
+
+### Autoregressive rollout evaluation
+
+On 2026-12-08, all **15 evaluation tests passed on CPU**. Four completed
+diffusion fits exercised test-fold selection and checkpoint inference. Direct
+recursive predictions reproduced the saved L2 errors. Comparisons used a
+saved common test solution when available and a newly seeded solution for
+winners from different folds. Pillow opened each reported PNG and all three
+frames in each evaluation GIF. Analytical checks covered multichannel
+feedback, all four metrics, zero references and constant fields.
+
+### Five-fold all-problems benchmark
+
+On 2026-12-08, the benchmark CLI and both wheel expansion checks produced
+600 distinct fits. Reduced CPU preparations for all 15 cases used 50
+trajectories each. All 75 folds had disjoint 30/10/10 groups, and every
+trajectory appeared once in validation and once in test. A small FNO campaign
+completed one CPU epoch on each of five folds. BM04h also completed a
+published nonzero fold on two CPU ranks.
+
+Of the 42 benchmark configuration and preparation tests, 41 passed. BM01y
+also failed on the prior holdout configuration. It expects expansion to
+reject four-rank validation when Lightning would pad the validation sampler.
 
 ### Explicit SNO and LSNO shearlet schedule
 

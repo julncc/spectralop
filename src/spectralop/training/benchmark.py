@@ -1,15 +1,16 @@
 """Train a matrix of models and input histories on shared generated experiments.
 
-Each case owns one Datum preparation and one saved whole-trajectory holdout.
-Its runs share those arrays and memberships, with independent settings, models,
-metrics and plots under runs/<model>-history-<length>. The coordinator launches
-fits sequentially in separate processes so Lightning workers enter only one fit.
+Each case owns one Datum preparation. For each saved fold, all model/history
+combinations use the same whole-trajectory memberships. Each fit has its own
+settings, model, metrics and plots in the case's runs directory. The coordinator
+launches fits sequentially in separate processes so Lightning workers enter only one fit.
 Use --dry-run to inspect the matrix, or --prepare-only before launching individual
 run configurations with --worker through an external distributed launcher.
 """
 
 import argparse
 from copy import deepcopy
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -26,8 +27,8 @@ from .callbacks import (
     RunMetadata, _execution_info, _package_versions, training_callbacks,
 )
 from .configuration import (
-    _data_settings, _experiment_settings, _loader_settings, _model_settings,
-    _settings, _stopping_settings, _trainer_settings, _training_settings,
+    _data_settings, _experiment_settings, _generation_settings, _loader_settings,
+    _model_settings, _settings, _stopping_settings, _trainer_settings, _training_settings,
 )
 from .devices import trainer_options
 from .module import OperatorModule
@@ -64,7 +65,7 @@ def _case_settings(values):
 
 
 def _benchmark_settings(values):
-    """Require an explicit, nonempty matrix and a single repeated holdout."""
+    """Require an explicit, nonempty matrix of cases, models and histories."""
     config = _settings(
         values,
         ("version", "output_dir", "seed", "data", "histories", "models", "cases", "trainer"),
@@ -114,6 +115,21 @@ def _model_parameters(name, values, *, channels, history, size):
     return parameters
 
 
+def _benchmark_fold_count(generate):
+    """Return the number of fits per model and history for a validated recipe."""
+    split = generate["split"]
+    n_records = generate["source"]["n_records"]
+    if split["policy"] == "group_kfold":
+        if split["n_splits"] > n_records:
+            raise ValueError("n_splits exceeds the requested number of records")
+        return split["n_splits"]
+    if split["n_repeats"] != 1:
+        raise ValueError("benchmark repeated_holdout requires n_repeats=1")
+    if split["n_val_groups"] + split["n_test_groups"] >= n_records:
+        raise ValueError("benchmark requires at least one trajectory in each role")
+    return 1
+
+
 def _case_runs(config, case, base):
     """Expand one case without changing shared generation or split settings."""
     data = config["data"]
@@ -126,18 +142,25 @@ def _case_runs(config, case, base):
         "n_records": data["n_records"], "generation_seed": data["generation_seed"],
         "parameters": {**data["parameters"], **case["parameters"]},
     }
+    generate = _generation_settings({
+        "source": source, "split": data["split"], "workers": data["workers"],
+    })
+    folds = range(_benchmark_fold_count(generate))
     runs = []
     for name, parameters in config["models"].items():
-        for history in config["histories"]:
+        for history, fold in product(config["histories"], folds):
             run = {
                 key: config[key] for key in (
                     "version", "seed", "training", "loader", "trainer", "early_stopping",
                 )
             }
-            run["output_dir"] = str(root / "runs" / f"{name}-history-{history}")
+            run_name = f"{name}-history-{history}"
+            if len(folds) > 1:
+                run_name += f"-fold-{fold}"
+            run["output_dir"] = str(root / "runs" / run_name)
             run["data"] = {
-                "path": str(root), "fold": 0, "field": "state", "history": history,
-                "generate": {"source": source, "split": data["split"], "workers": data["workers"]},
+                "path": str(root), "fold": fold, "field": "state", "history": history,
+                "generate": generate,
             }
             run["model"] = {"name": name, "parameters": _model_parameters(
                 name, parameters, channels=case["channels"], history=history,
@@ -145,17 +168,6 @@ def _case_runs(config, case, base):
             )}
             runs.append(_resolve_run(run, base))
     return runs
-
-
-def _check_benchmark_split(config):
-    """Require one holdout with at least one trajectory in each role."""
-    data = config["data"]
-    split = data["generate"]["split"]
-    if split["policy"] != "repeated_holdout" or split["n_repeats"] != 1:
-        raise ValueError("benchmark requires repeated_holdout with n_repeats=1")
-    train = data["generate"]["source"]["n_records"] - split["n_val_groups"] - split["n_test_groups"]
-    if min(train, split["n_val_groups"], split["n_test_groups"]) < 1:
-        raise ValueError("benchmark requires at least one trajectory in each role")
 
 
 def expand_benchmark(path, *, cases=None):
@@ -178,8 +190,6 @@ def expand_benchmark(path, *, cases=None):
     for case in config["cases"]:
         if case["name"] in selected:
             runs.extend(_case_runs(config, case, path.parent))
-    for run in runs:
-        _check_benchmark_split(run)
     return runs
 
 
@@ -263,8 +273,10 @@ def train_benchmark_run(path):
     """Fit one published run; external launchers may invoke this on every rank."""
     path = Path(path).resolve()
     config = _resolve_run(read_json(path), path.parent)
+    data = config["data"]
+    if data["fold"] >= _benchmark_fold_count(data["generate"]):
+        raise ValueError("data.fold exceeds the configured fold count")
     options = trainer_options(config["trainer"])
-    _check_benchmark_split(config)
     pl.seed_everything(config["seed"], workers=True)
     model = _build_model(config["model"])
     module = OperatorModule(model, **config["training"])

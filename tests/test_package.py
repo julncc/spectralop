@@ -871,7 +871,7 @@ assert metadata["data"]["sample_counts"] == {{"train": 2, "val": 2}}
         Test ID: P13a
         Given: A direct wheel and a source-rebuilt wheel installed outside the checkout.
         When: Import each installed benchmark module and expand all_problems.json.
-        Expect: Each installation resolves 120 runs sharing fifteen problem preparations.
+        Expect: Each installation resolves 600 runs sharing fifteen problem preparations.
         Why: The training entry point and its internal composition imports must survive packaging.
         """
         for index, wheel in enumerate((self.wheel, self.rebuilt_wheel)):
@@ -885,7 +885,7 @@ sys.path.insert(0, {str(site)!r})
 from spectralop.training import benchmark
 assert Path(benchmark.__file__).is_relative_to(Path({str(site)!r}))
 runs = benchmark.expand_benchmark({str(ROOT / 'examples' / 'all_problems.json')!r})
-assert len(runs) == 120
+assert len(runs) == 600
 assert len({{run['data']['path'] for run in runs}}) == 15
 """,
                     self.directory,

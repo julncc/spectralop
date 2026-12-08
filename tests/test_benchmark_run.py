@@ -30,11 +30,14 @@ def tiny_benchmark(root, *, wave=False):
     config["output_dir"] = str(root / "experiments")
     config["data"].update(n_records=6, workers=1)
     config["data"]["parameters"].update(N=8, T=6)
-    config["data"]["split"].update(n_val_groups=2, n_test_groups=2)
+    config["data"]["split"] = {
+        "policy": "repeated_holdout", "n_repeats": 1, "n_val_groups": 2,
+        "n_test_groups": 2, "test_policy": "fixed", "seed": 43,
+    }
     config["cases"] = [config["cases"][0]] + ([config["cases"][2]] if wave else [])
     for case in config["cases"]:
         case["parameters"]["ic_max_mode"] = 2
-    config["trainer"].update(max_epochs=1, accelerator="cpu", devices=1)
+    config["trainer"].update(max_epochs=1, accelerator="cpu", devices=1, lightning_launcher=False)
     for name, parameters in config["models"].items():
         parameters.update(hidden_channels=4, n_layers=1)
         if "n_modes" in parameters:
@@ -386,23 +389,39 @@ class BenchmarkLaunchTests(unittest.TestCase):
         """This test aims to verify that a published benchmark run can train under an external torchrun launcher.
 
         Test ID: BM04h
-        Given: A prepared diffusion experiment with one five-frame FNO configuration and two CPU devices.
-        When: Launch the run JSON with torchrun --nproc-per-node=2 and benchmark --worker.
-        Expect: A completed two-rank fit and no generation calls in either worker.
+        Given: A prepared three-fold diffusion experiment with five-frame FNO inputs and two CPU devices.
+        When: Launch the fold-two configuration with torchrun and benchmark --worker.
+        Expect: The two-rank fit records the saved fold-two memberships and uses the existing preparation.
         Why: Cluster scheduling requires the fit entry point to consume published shared data independently of the coordinator.
         """
         self.config["histories"] = [5]
         self.config["trainer"]["devices"] = 2
+        self.config["data"]["split"] = {"policy": "group_kfold", "n_splits": 3, "seed": 43}
         path, environment = _cli_context(self.root, self.config)
+        if sys.platform == "darwin":
+            environment["GLOO_SOCKET_IFNAME"] = "lo0"
         runs = benchmark.expand_benchmark(path)
         benchmark.prepare_benchmark(runs)
-        output = Path(runs[0]["output_dir"])
-        command = [sys.executable, "-B", "-m", "torch.distributed.run", "--standalone", "--nnodes=1", "--nproc-per-node=2", "--max-restarts=0", "-m", "spectralop.training.benchmark", str(output / "config.json"), "--worker"]
+        selected = next(run for run in runs if run["data"]["fold"] == 2)
+        output = Path(selected["output_dir"])
+        command = [
+            sys.executable, "-B", "-m", "torch.distributed.run", "--rdzv-backend=c10d",
+            "--rdzv-endpoint=127.0.0.1:0", "--local-addr=127.0.0.1", "--nnodes=1",
+            "--nproc-per-node=2", "--max-restarts=0", "-m", "spectralop.training.benchmark",
+            str(output / "config.json"), "--worker",
+        ]
         result = _run_cli_processes(self.root, [command], [environment])[0]
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertFalse((self.root / "preparation-calls.jsonl").exists())
         self.assertEqual(json.loads((output / "result.json").read_text())["status"], "completed")
-        self.assertEqual(json.loads((output / "run.json").read_text())["world_size"], 2)
+        metadata = json.loads((output / "run.json").read_text())
+        self.assertEqual(metadata["world_size"], 2)
+        self.assertEqual(metadata["data"]["fold"], 2)
+        fold = load_prepared(selected["data"]["path"])[1].folds[2]
+        for role in ("train", "val", "test"):
+            expected = [ref.group_id for ref in getattr(fold, role)]
+            actual = [ref["group_id"] for ref in metadata["data"]["memberships"][role]]
+            self.assertCountEqual(actual, expected)
 
 
 if __name__ == "__main__":

@@ -881,8 +881,8 @@ Exact replay of stochastic loaders and accelerator kernels is not guaranteed.
 CPU optimization, exact deterministic resume from epoch-boundary checkpoints,
 and two-process CPU Gloo synchronization are tested. GPU/NCCL execution remains
 unverified in the current environment. The experiment runner below selects one saved fold before
-creating frame-to-frame or window-to-frame pairs. Training-only normalization
-and rollout evaluation remain planned separately.
+creating frame-to-frame or window-to-frame pairs. The rollout evaluator reads
+the finished checkpoint and the saved test membership.
 
 ## Train from a JSON experiment
 
@@ -900,6 +900,9 @@ Training modules have explicit responsibilities:
 | `training/callbacks.py` | Construct callbacks and save rank-zero provenance. |
 | `training/runner.py` | Compose one fit, save its loss plot and publish its completion summary. |
 | `training/benchmark.py` | Prepare each problem once and train a matrix of models and histories on its saved split. |
+| `training/evaluate.py` | Restore finished checkpoints, score held-out rollouts and compare validation-selected models. |
+| `training/rollout.py` | Forecast recursively with the trained history length and compute per-frame errors. |
+| `visualization/rollouts.py` | Render numerical fields, predictions and signed errors as PNGs and animated GIFs. |
 | `visualization/loss_curves.py` | Plot the actual training and validation observations from a metrics CSV. |
 
 From the package directory, run the supplied configuration:
@@ -1150,16 +1153,15 @@ the description references saved metadata checksums. It is an artifact identity,
 not a source-code revision. A direct source import without installed Spectralop
 metadata records its package version as `null`. Failures may leave an inspectable output folder;
 `result.json` is written only after successful fitting and loss-plot saving.
-This runner starts fresh
-runs. Config-driven resume, normalization, all-fold
-execution, held-out evaluation and external experiment tracking remain separate
-implementation units.
+This runner starts fresh fits. Use `training.benchmark` for all-fold execution
+and `training.evaluate` for held-out rollouts after fitting.
 
 ## Train all generated problem cases
 
-[examples/all_problems.json](examples/all_problems.json) defines 15 generated
-problem cases, each with FNO, SNO, LFNO and LSNO at input histories 1 and 5:
-**120 fits**. Each case owns one Datum preparation shared by its eight fits.
+The all-problems benchmark trains FNO, SNO, LFNO and LSNO at input histories
+1 and 5 on every fold of a five-fold group split. That gives **40 fits per
+case and 600 fits across 15 cases**. All 40 fits share one Datum preparation
+for their case. [Benchmark configuration](examples/all_problems.json)
 The coordinator prepares a case, launches its fits sequentially in separate
 processes, then continues to the next case. It stops at the first failure.
 
@@ -1200,9 +1202,12 @@ python -m spectralop.training.benchmark examples/all_problems.json --case diffus
 
 All cases save **50 float32 trajectories on a 256 × 256 grid**, with `T: 100`,
 `dt: 0.01` and `stride: 1`: frame times run from **0.00 through 0.99**.
-One repeated-holdout split assigns 30 whole trajectories to training, 10 to
-validation and 10 to test. All eight fits reuse those exact memberships.
-With one-step sliding windows, the resulting pair counts are:
+Datum uses split seed 43 to create five partitions of ten trajectories each.
+Fold `i` uses partition `i` for testing, the next partition (wrapping after
+fold 4) for validation, and the remaining three for training. Each trajectory
+appears in validation once and in test once. The eight model/history
+combinations use identical memberships within each fold. One-step sliding
+windows give the following pair counts per fit.
 
 | Input history | Training pairs | Validation pairs | Held-out pairs available for later evaluation |
 | --- | ---: | ---: | ---: |
@@ -1226,7 +1231,7 @@ Edit the JSON to change the experiment:
 | `models` | Builder parameters for each requested model; the example uses 16 hidden channels and four correction layers. |
 | `training` | MSE with AdamW, learning rate 0.001 and weight decay 0.0001. |
 | `loader` | Batch size 2 **per rank**, with zero loader workers. |
-| `trainer` | 100 epochs, one GPU on one node, accumulation 1, clipping 0 and `deterministic: false`. |
+| `trainer` | 100 epochs, eight GPUs on one node, accumulation 1, clipping 0 and `deterministic: false`. |
 
 The example disables early stopping and scheduling. FNO and LFNO use
 `n_modes: [32, 32]` in their correction cores, while SNO and LSNO construct
@@ -1254,12 +1259,12 @@ python -m spectralop.training.benchmark examples/all_problems.json --prepare-onl
 Each case then has this layout:
 
 ```text
-runs/all-problems/<case>/
+runs/all-problems-kfold/<case>/
   preparation.json
   split.csv
   folds.csv
   data/                         # One scientific manifest, trajectory .npy files and coordinates
-  runs/<model>-history-<H>/
+  runs/<model>-history-<H>-fold-<i>/
     config.json                 # Published before training
     request.json                # Written when this fit starts
     run.json                    # Pair lineage, data identity and runtime metadata
@@ -1269,10 +1274,12 @@ runs/all-problems/<case>/
     result.json                 # Written after successful fitting and plotting
 ```
 
-Start one published fit with the benchmark worker entry point:
+Fold indices run from 0 through 4. A benchmark configured for a single
+repeated holdout uses `runs/<model>-history-<H>/`. To start the published
+fold-0 diffusion fit, run the benchmark worker.
 
 ```sh
-python -m spectralop.training.benchmark runs/all-problems/diffusion_isotropic/runs/fno-history-1/config.json --worker
+python -m spectralop.training.benchmark runs/all-problems-kfold/diffusion_isotropic/runs/fno-history-1-fold-0/config.json --worker
 ```
 
 These shared-data configurations belong to `training.benchmark`; use its
@@ -1289,11 +1296,9 @@ completed or interrupted, is never resumed or overwritten. To continue after
 a failure, launch an unstarted published worker configuration, or select a new
 output root for a fresh campaign. There is no automatic skipping of finished fits.
 
-Set `trainer.devices` to 2 for local two-GPU fits. Both histories require the
-total world size to divide 990 and 950, so **1, 2, 5 and 10 ranks** satisfy the
-validation requirement. Four or eight ranks are rejected to avoid duplicated
-validation pairs. An all-visible selection (`devices: -1`) is checked against
-the actual GPU count before simulation in normal campaign mode.
+With eight GPUs, Lightning pads the 990 and 950 validation pairs in each fold
+to 992 and 952 samples, respectively. The reported validation loss includes
+the repeated pairs. With 1, 2, 5 or 10 ranks, both histories divide evenly.
 
 For an external launcher, first run `--prepare-only` once, with matching device
 and node counts configured. Then launch a **single published worker**, for
@@ -1301,7 +1306,7 @@ example with `trainer.devices: 2` and `num_nodes: 1`:
 
 ```sh
 torchrun --standalone --nnodes=1 --nproc-per-node=2 \
-  -m spectralop.training.benchmark runs/all-problems/diffusion_isotropic/runs/fno-history-1/config.json --worker
+  -m spectralop.training.benchmark runs/all-problems-kfold/diffusion_isotropic/runs/fno-history-1-fold-0/config.json --worker
 ```
 
 Slurm launches likewise use `--worker`, one task per configured device and
@@ -1318,6 +1323,65 @@ loads a case and makes train/validation trajectory copies, so RAM use also
 grows with rank count. The complete N=256 campaign has not been run, and GPU
 execution or physical multi-node launches have not been verified. Inspect and
 adjust resources before launching it.
+
+## Evaluate finished models
+
+From the package directory, this command evaluates the completed runs in the
+all-problems campaign and writes each case under `runs/rollout-evaluation/`.
+
+```sh
+python -m spectralop.training.evaluate examples/all_problems.json \
+  --output runs/rollout-evaluation --steps 10 40 95
+```
+
+The input can also be a campaign directory, a case directory or a single
+finished fit. Use `--case diffusion_isotropic` to select one case,
+`--device cuda:0` for GPU inference, `--horizon 20` for a shorter forecast,
+and `--fps 6` for a slower animation. Snapshot steps are one-based forecast
+leads and must fit the horizon. With no step selection, long rollouts show
+steps 10, 40 and 95. Short rollouts show early, intermediate and final steps.
+The GIF includes every forecast step. The default device is CPU.
+
+**Test rollouts.** Each completed fit restores its checkpoint with the lowest
+saved validation loss. The evaluator verifies the preparation identity and
+fold membership recorded during training and scores every trajectory in that
+fold’s test set. All fits in a case start forecasting at the same frame,
+immediately after the longest configured history among completed fits. For
+histories 1 and 5, that makes frame 5 the first target. Both models observe
+through frame 4, and each receives only its own history length. Each subsequent
+step feeds the model’s own predicted state back into its history.
+
+| Output within a case | Contents |
+| --- | --- |
+| `runs/<run>/metrics.csv` | One row per test trajectory and forecast step with record and group IDs, physical time, frame index and all four metrics. |
+| `runs/<run>/channel-<i>.png` and `.gif` | One pair of figures per field channel for the lexicographically first test record. The numerical solution is the top row. Each field is paired with its signed prediction-minus-reference error. |
+| `summary.csv` | Mean of each metric over test record/frame pairs for each fit, with record and frame counts. |
+| `comparison/` | One combined PNG and GIF per channel, per-step metrics for the illustrated trajectory, and `selection.json` with the winning checkpoints, reference origin and unfinished runs. |
+
+**Combined comparison.** Within each case, the lowest saved validation loss
+across completed histories and folds selects one run per model family. Ties
+use the run directory name. All rows use the same numerical trajectory,
+forecast origin and color scales. When the selected folds share a test record,
+the comparison uses their first common test ID. When the winners have
+disjoint test sets, Datum solves the same problem once using the original
+generation seed plus one. The evaluator checks that the new group and record
+IDs are absent from the prepared population. Scores for this additional
+trajectory appear only in the comparison directory.
+
+**Metrics.** For each full multichannel frame, L2 is the discrete Euclidean
+norm of prediction minus reference, relative L2 divides it by the reference
+norm, and MAE averages the absolute pointwise error. A perfect zero-field
+prediction has relative L2 zero. A nonzero error against a zero reference
+leaves that CSV value empty, and the summary counts the defined values.
+SSIM averages local spatial scores over channels with a fixed per-channel
+intensity range taken from the entire numerical trajectory. It uses uniform
+7 × 7 windows, sample covariance, and constants 0.01 and 0.03. Smaller grids
+use the largest fitting odd window. Zero-range reference channels use the
+continuous zero-range limit.
+
+Each case publishes its results when evaluation finishes. A nonfinite forecast
+stops that case and identifies the fit, trajectory and failing step. For
+another evaluation of a completed case, choose a fresh output directory.
 
 ## Verification
 

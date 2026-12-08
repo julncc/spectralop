@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "output_dir": "../runs/all-problems",
+  "output_dir": "../runs/all-problems-kfold",
   "seed": 17,
   "data": {
     "n_records": 50,
@@ -13,11 +13,8 @@
       "dtype": "float32"
     },
     "split": {
-      "policy": "repeated_holdout",
-      "n_repeats": 1,
-      "n_val_groups": 10,
-      "n_test_groups": 10,
-      "test_policy": "fixed",
+      "policy": "group_kfold",
+      "n_splits": 5,
       "seed": 43
     },
     "workers": 4

@@ -457,15 +457,15 @@ Method: `BackboneTests.test_smallest_accepted_configuration_produces_a_finite_fi
 
 ## test_benchmark.py
 
-### BM01a — test_example_expands_every_case_model_history_combination
+### BM01a — test_example_expands_every_case_model_history_fold_combination
 
 This test aims to verify that expand_benchmark produces the complete declared comparison matrix.
 
-Method: `BenchmarkExpansionTests.test_example_expands_every_case_model_history_combination`.
+Method: `BenchmarkExpansionTests.test_example_expands_every_case_model_history_fold_combination`.
 
-- **Given:** The checked-in example names fifteen problems, four models and histories one and five.
+- **Given:** The checked-in example names fifteen cases, four models, two histories and five folds.
 - **When:** Expand its configurations without executing a fit.
-- **Expect:** Exactly the 120 distinct case/model/history combinations in that Cartesian product.
+- **Expect:** All 600 case/model/history/fold combinations have distinct output directories.
 - **Why:** Missing or duplicate runs would make the benchmark comparison incomplete or repeated.
 
 ### BM01b — test_example_preserves_common_simulation_budget
@@ -479,15 +479,15 @@ Method: `BenchmarkExpansionTests.test_example_preserves_common_simulation_budget
 - **Expect:** Every source retains those four exact settings.
 - **Why:** Model comparisons must not silently use different population sizes, grids or observation schedules.
 
-### BM01c — test_example_requests_thirty_ten_ten_whole_trajectory_roles
+### BM01c — test_example_requests_five_seeded_group_folds
 
-This test aims to verify that expand_benchmark assigns the declared 30/10/10 trajectory counts.
+This test aims to verify that expand_benchmark requests the same five whole-trajectory folds for each fit.
 
-Method: `BenchmarkExpansionTests.test_example_requests_thirty_ten_ten_whole_trajectory_roles`.
+Method: `BenchmarkExpansionTests.test_example_requests_five_seeded_group_folds`.
 
-- **Given:** Fifty generated trajectories with ten validation and ten test groups.
-- **When:** Inspect each expanded single-holdout declaration.
-- **Expect:** One fixed holdout leaves thirty training, ten validation and ten test trajectories.
+- **Given:** The checked-in benchmark uses fifty trajectories per case.
+- **When:** Inspect each expanded split declaration.
+- **Expect:** Every run requests group K-fold with five splits and seed 43.
 - **Why:** The intended evaluation population must be determined before any trajectory is sliced.
 
 ### BM01d — test_models_and_histories_share_the_same_case_source_and_split
@@ -496,7 +496,7 @@ This test aims to verify that expand_benchmark gives all comparisons within a ca
 
 Method: `BenchmarkExpansionTests.test_models_and_histories_share_the_same_case_source_and_split`.
 
-- **Given:** Eight model/history combinations per checked-in problem case.
+- **Given:** Eight model/history combinations across five folds per checked-in case.
 - **When:** Compare their generated sources and split declarations within each case.
 - **Expect:** Every comparison uses the same source parameters, generation seed and split seed.
 - **Why:** Changing scientific populations between models would confound the intended model comparison.
@@ -575,7 +575,7 @@ Method: `BenchmarkExpansionTests.test_case_filter_keeps_only_requested_cases`.
 
 - **Given:** The checked-in fifteen-case example and a filter for wave_isotropic and turbulence.
 - **When:** Expand the filtered benchmark.
-- **Expect:** Sixteen runs cover only those two cases with all model/history combinations retained.
+- **Expect:** Eighty runs cover those two cases with every model, history and fold.
 - **Why:** A targeted run must neither launch unselected simulations nor omit selected comparisons.
 
 ### BM01l — test_unknown_or_empty_case_selection_is_rejected
@@ -710,16 +710,27 @@ Method: `BenchmarkExpansionTests.test_no_trajectory_role_can_be_empty`.
 - **Expect:** ValueError before any preparation is generated.
 - **Why:** Training and both held-out roles must each own whole trajectories.
 
-### BM01x — test_benchmark_requires_exactly_one_holdout
+### BM01x — test_repeated_holdout_requires_one_repeat
 
-This test aims to verify that expand_benchmark refuses split policies other than a single holdout.
+This test aims to verify that expand_benchmark rejects a request for multiple repeated holdouts.
 
-Method: `BenchmarkExpansionTests.test_benchmark_requires_exactly_one_holdout`.
+Method: `BenchmarkExpansionTests.test_repeated_holdout_requires_one_repeat`.
 
-- **Given:** A three-fold group split or repeated holdout with two repeats.
-- **When:** Expand each request.
+- **Given:** A repeated holdout with two repeats.
+- **When:** Expand the benchmark request.
 - **Expect:** ValueError requires repeated_holdout with n_repeats=1.
-- **Why:** Each comparison in this benchmark is defined against one common train/validation/test assignment.
+- **Why:** Repeated holdout benchmarks support a single assignment per case.
+
+### BM01af — test_group_kfold_requires_enough_trajectories
+
+This test aims to verify that expand_benchmark rejects more group folds than generated trajectories.
+
+Method: `BenchmarkExpansionTests.test_group_kfold_requires_enough_trajectories`.
+
+- **Given:** A six-fold request for five trajectories.
+- **When:** Expand the benchmark request.
+- **Expect:** A ValueError identifying n_splits.
+- **Why:** Every fold needs a trajectory to validate and test.
 
 ### BM01y — test_four_ranks_are_rejected_for_the_checked_in_validation_pairs
 
@@ -740,7 +751,7 @@ Method: `BenchmarkExpansionTests.test_two_explicit_devices_are_accepted_for_all_
 
 - **Given:** The checked-in example uses GPU indices [0,2], producing world size two.
 - **When:** Expand the benchmark with hardware resolution patched to fail if called.
-- **Expect:** All 120 runs retain [0,2], since both 990 and 950 validation pairs divide evenly.
+- **Expect:** All 600 runs retain [0,2], since both 990 and 950 validation pairs divide evenly.
 - **Why:** Explicit visible-device selection must be supported while matrix inspection remains hardware independent.
 
 ### BM01aa — test_time_spacing_must_be_positive_and_finite
@@ -830,6 +841,17 @@ Method: `BenchmarkPreparationTests.test_published_run_paths_are_relative_to_the_
 - **When:** Prepare the case and inspect each run's config.json.
 - **Expect:** output_dir is '.', data.path is '../..', and both resolve to the actual run and case locations.
 - **Why:** Moving the complete problem directory must preserve every fit's connection to its shared arrays and folds.
+
+### BM02j — test_published_group_folds_share_one_rotating_partition
+
+This test aims to verify that prepare_benchmark publishes each fit against its assigned shared fold.
+
+Method: `BenchmarkPreparationTests.test_published_group_folds_share_one_rotating_partition`.
+
+- **Given:** Fifty diffusion trajectories, five folds and two input histories.
+- **When:** Prepare the case and read every fit's published configuration and its saved fold.
+- **Expect:** Both histories use the same five disjoint 30/10/10 splits, with each trajectory validated and tested once.
+- **Why:** Reusing fold zero for later fits would silently repeat the same validation population.
 
 ### BM02d — test_matching_preparation_and_configs_are_reused_without_writes
 
@@ -1103,10 +1125,67 @@ This test aims to verify that a published benchmark run can train under an exter
 
 Method: `BenchmarkLaunchTests.test_torchrun_worker_uses_prepared_data_without_regeneration`.
 
-- **Given:** A prepared diffusion experiment with one five-frame FNO configuration and two CPU devices.
-- **When:** Launch the run JSON with torchrun --nproc-per-node=2 and benchmark --worker.
-- **Expect:** A completed two-rank fit and no generation calls in either worker.
+- **Given:** A prepared three-fold diffusion experiment with five-frame FNO inputs and two CPU devices.
+- **When:** Launch the fold-two configuration with torchrun and benchmark --worker.
+- **Expect:** The two-rank fit records the saved fold-two memberships and uses the existing preparation.
 - **Why:** Cluster scheduling requires the fit entry point to consume published shared data independently of the coordinator.
+
+## test_evaluate.py
+
+### EV01a — test_scores_saved_test_records_at_aligned_forecast_times
+
+This test aims to verify that evaluate scores every held-out trajectory on the same forecast frames.
+
+Method: `RolloutEvaluationTests.test_scores_saved_test_records_at_aligned_forecast_times`.
+
+- **Given:** Four completed fits and eight untrained requests with histories one and two.
+- **When:** Evaluate a three-step rollout for each completed fit.
+- **Expect:** Each finished run scores just its saved test records at frames two through four with all four metrics.
+- **Why:** Including train records or shifting forecast origins would confound comparisons.
+
+### EV01b — test_saved_errors_match_recursive_checkpoint_predictions
+
+This test aims to verify that evaluate measures the self-fed predictions of the selected saved checkpoint.
+
+Method: `RolloutEvaluationTests.test_saved_errors_match_recursive_checkpoint_predictions`.
+
+- **Given:** A trained one-history FNO and an original held-out diffusion trajectory.
+- **When:** Independently step the saved model forward three times from the aligned initial frame.
+- **Expect:** The recorded L2 errors match direct Euclidean norms at each forecast step.
+- **Why:** Reading future ground truth or restoring the wrong parameters changes the measured rollout.
+
+### EV01c — test_comparison_selects_by_validation_and_shares_an_independent_reference
+
+This test aims to verify that evaluate compares the best family checkpoints against one unseen solution.
+
+Method: `RolloutEvaluationTests.test_comparison_selects_by_validation_and_shares_an_independent_reference`.
+
+- **Given:** The lowest validation scores belong to FNO on fold zero and SNO on fold one.
+- **When:** Render the general comparison across the completed folds and histories.
+- **Expect:** Both winning checkpoints are scored on one freshly seeded trajectory outside every original group.
+- **Why:** Different folds' test populations are disjoint and can be training data for another winner.
+
+### EV01d — test_common_fold_winners_reuse_a_saved_test_solution
+
+This test aims to verify that evaluate uses a saved common test trajectory when both families share a fold.
+
+Method: `RolloutEvaluationTests.test_common_fold_winners_reuse_a_saved_test_solution`.
+
+- **Given:** A copied preparation with only the fold-zero FNO and SNO fits completed.
+- **When:** Request a general comparison from that campaign.
+- **Expect:** The common reference belongs to the saved fold-zero test records and groups.
+- **Why:** The plot should use an existing held-out numerical solution whenever both winners share one.
+
+### EV01e — test_all_finished_fits_and_comparison_publish_png_and_gif
+
+This test aims to verify that evaluate publishes readable static and animated images for every fit and comparison.
+
+Method: `RolloutEvaluationTests.test_all_finished_fits_and_comparison_publish_png_and_gif`.
+
+- **Given:** Four finished fits of a scalar diffusion field and a three-step forecast.
+- **When:** Open each individual and comparison artifact with Pillow.
+- **Expect:** Each directory contains a readable PNG and a three-frame animated GIF.
+- **Why:** An evaluation only written as metrics would omit the requested field and error comparisons.
 
 ## test_execution_settings.py
 
@@ -4607,8 +4686,122 @@ Method: `PackageTests.test_installed_benchmark_expands_the_complete_matrix`.
 
 - **Given:** A direct wheel and a source-rebuilt wheel installed outside the checkout.
 - **When:** Import each installed benchmark module and expand all_problems.json.
-- **Expect:** Each installation resolves 120 runs sharing fifteen problem preparations.
+- **Expect:** Each installation resolves 600 runs sharing fifteen problem preparations.
 - **Why:** The training entry point and its internal composition imports must survive packaging.
+
+## test_rollout.py
+
+### RO01a — test_history_and_predictions_feed_the_multichannel_recurrence
+
+This test aims to verify that autoregressive_rollout packs chronological channels at every step.
+
+Method: `RolloutTests.test_history_and_predictions_feed_the_multichannel_recurrence`.
+
+- **Given:** Two frames containing channel values (1,10) and (2,3), with update newest + 2*oldest.
+- **When:** Forecast three states, modifying each returned array after reading it.
+- **Expect:** The successive channel pairs are (4,23), (8,29) and (16,75).
+- **Why:** Reordered channels, teacher forcing or shared output buffers change the physical recurrence.
+
+### RO01b — test_inference_is_limited_to_forward_execution
+
+This test aims to verify that autoregressive_rollout runs the model in evaluation and inference modes.
+
+Method: `RolloutTests.test_inference_is_limited_to_forward_execution`.
+
+- **Given:** A training-mode model recording its mode and the gradient context on every call.
+- **When:** Consume one predicted frame on CPU.
+- **Expect:** The model observes evaluation and inference modes and the caller resumes outside inference mode.
+- **Why:** Rollout scores must exclude training-time behavior without changing subsequent tensor operations.
+
+### RO01c — test_nonfinite_prediction_identifies_failing_forecast_step
+
+This test aims to verify that autoregressive_rollout rejects a diverged forecast.
+
+Method: `RolloutTests.test_nonfinite_prediction_identifies_failing_forecast_step`.
+
+- **Given:** A model returning a finite first forecast and an infinite second forecast.
+- **When:** Consume both steps from a one-frame initial history.
+- **Expect:** The second step raises a ValueError identifying its forecast index.
+- **Why:** Nonfinite predictions would invalidate all subsequent errors and plots.
+
+### RO02a — test_l2_relative_l2_and_mae_use_all_grid_entries
+
+This test aims to verify that frame_metrics measures the joint discrete field error.
+
+Method: `FrameMetricTests.test_l2_relative_l2_and_mae_use_all_grid_entries`.
+
+- **Given:** A two-channel reference of norm 5 and four forecast errors equal to 0, 3, -4 and 0.
+- **When:** Score the forecast against that reference.
+- **Expect:** L2 is 5, relative L2 is 1, and MAE is 7/4.
+- **Why:** RMS, per-channel normalization and squared error describe different quantities.
+
+### RO02b — test_zero_reference_relative_l2_is_defined_only_for_exact_agreement
+
+This test aims to verify that frame_metrics handles an identically zero reference norm.
+
+Method: `FrameMetricTests.test_zero_reference_relative_l2_is_defined_only_for_exact_agreement`.
+
+- **Given:** A zero reference with either zero prediction or unit error.
+- **When:** Evaluate relative L2.
+- **Expect:** Exact agreement returns zero and nonzero error returns None.
+- **Why:** A fabricated denominator would make the score depend on an arbitrary epsilon.
+
+### RO02c — test_ssim_averages_local_valid_windows_and_channel_scores
+
+This test aims to verify that frame_metrics computes local SSIM with per-channel dynamic ranges.
+
+Method: `FrameMetricTests.test_ssim_averages_local_valid_windows_and_channel_scores`.
+
+- **Given:** Two 9x8 ramp fields and forecasts related by p=2*r+3.
+- **When:** Compute SSIM and independently enumerate the six 7x7 windows of each channel.
+- **Expect:** The score matches their average using cov(p,r)=2*var(r) and var(p)=4*var(r).
+- **Why:** A single global-moment score or a shared scale would hide local or channel-specific error.
+
+### RO02d — test_ssim_constant_channels_and_small_grids
+
+This test aims to verify that frame_metrics uses the zero-range SSIM limit on constant channels.
+
+Method: `FrameMetricTests.test_ssim_constant_channels_and_small_grids`.
+
+- **Given:** Three constant 2x4 channels with (forecast,reference) equal to (0,0), (2,0) and (6,3).
+- **When:** Request per-channel SSIM with all three numerical ranges zero.
+- **Expect:** The mean of 1, 0 and 0.8 equals 0.6.
+- **Why:** Perfectly uniform physical solutions need a reproducible score at small spatial resolutions.
+
+## test_rollout_plots.py
+
+### RP01a — test_snapshot_fields_and_signed_errors_share_scales
+
+This test aims to verify that the snapshot displays aligned fields and signed errors.
+
+Method: `RolloutPlotTests.test_snapshot_fields_and_signed_errors_share_scales`.
+
+- **Given:** A rectangular field, two models with opposite errors, and two displayed frame numbers.
+- **When:** Inspect the numerical and model image arrays, labels and color limits.
+- **Expect:** Horizontal x, vertical y, zero reference error, signed differences and one scale per quantity.
+- **Why:** Misaligned axes or independently rescaled errors could reverse the visual comparison.
+
+### RP01b — test_exports_snapshots_and_all_gif_frames
+
+This test aims to verify that plot_rollouts exports the full synchronized animation.
+
+Method: `RolloutPlotTests.test_exports_snapshots_and_all_gif_frames`.
+
+- **Given:** Three evolving frames of a non-square numerical solution and a model prediction.
+- **When:** Write a PNG for the first and last frames and a GIF at five frames per second.
+- **Expect:** A wider two-step PNG and three distinct GIF frames, each displayed for 200 ms.
+- **Why:** An animation of only the selected snapshots would hide the rollout between them.
+
+### RP01c — test_mismatched_shape_is_rejected_before_export
+
+This test aims to verify that plot_rollouts rejects misaligned prediction grids.
+
+Method: `RolloutPlotTests.test_mismatched_shape_is_rejected_before_export`.
+
+- **Given:** Three-by-four numerical fields and transposed predictions.
+- **When:** Request a comparison on the same trajectory.
+- **Expect:** A model-specific shape error and an empty output directory.
+- **Why:** A transposed model grid would display its error at different spatial positions.
 
 ## test_shearlet_bank.py
 

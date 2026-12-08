@@ -67,9 +67,9 @@ file; the complete SNO spectral layer includes its bank, basis and integration.
 | Package organization | Separate models, layers, training and visualization with distinct implementation filenames and shared helpers in `utils.py` | Implemented; callers use canonical imports, without pre-release compatibility wrappers |
 | Configured experiment | Reuse verified Datum data or generate it if absent; select one saved fold and slice adjacent frame/history pairs; construct and train a model | Implemented in `training/runner.py`; ready for review |
 | Trajectory pairing | Slice next-frame samples within saved roles, pack chronological history channels and retain per-sample lineage | Implemented in `training/trajectory_pairs.py` and wired into JSON training; ready for review |
-| Generated-problem benchmark | Prepare each case once, reuse its saved holdout across model/history fits and launch each fit in its own process | Implemented in `training/benchmark.py` with `examples/all_problems.json`; full campaign and GPU execution remain unverified |
-| Evaluation | Measure prediction and rollout errors over unique held-out records | Planned |
-| Extended experiment orchestration | Add all-fold execution, resume, evaluation and optional tracking | Planned |
+| Generated-problem benchmark | Prepare each case once and launch each model/history fit on every saved fold in its own process | Implemented in `training/benchmark.py` with `examples/all_problems.json`. Full campaign and GPU execution remain unverified. |
+| Evaluation | Score autoregressive rollouts on saved test folds and compare validation-selected checkpoints in PNG and GIF field/error plots | Implemented in `training/evaluate.py` with per-step L2, relative L2, MAE and SSIM. |
+| Extended experiment orchestration | Add resume and optional tracking | Planned |
 
 SNO is available as a standalone layer and through `build_sno`. Periodic
 transport functions and the stream-function predictor are available
@@ -629,9 +629,9 @@ outputs remain available for diagnosis. The data identity records metadata
 checksums and the preparation digest, not a source-code revision.
 
 Next units may add normalization fitted only on training members,
-config-driven checkpoint resume, all-fold execution, one-step
-and rollout evaluation over unique held-out examples, and a tracking interface
-such as MLflow. These behaviors are planned, not implemented by the runner.
+config-driven checkpoint resume and a tracking interface such as MLflow.
+The benchmark schedules all folds, and a separate evaluation command restores
+finished checkpoints for held-out forecasts.
 
 ## Generated-problem benchmark
 
@@ -648,14 +648,17 @@ The supplied configuration contains 15 cases: isotropic and anisotropic
 diffusion; isotropic and anisotropic waves; Fourier, bent-ridge and anisotropic
 ridge advection; inviscid and viscous Burgers; sheared stripes; Navier–Stokes
 vorticity; Euler vortex patches; polygonal shocks; spiral shocks; and decaying
-turbulence. Four model families and histories 1 and 5 produce 120 fits. Each
+turbulence. Four model families, histories 1 and 5, and five folds produce
+40 fits per case and 600 fits in total. Each
 case saves 50 float32 trajectories at N=256, T=100, dt=0.01 and stride=1,
-covering times 0.00 through 0.99. One saved whole-trajectory holdout assigns
-30/10/10 records to train/validation/test. Histories 1 and 5 yield respectively
+covering times 0.00 through 0.99. Group K-fold with split seed 43 assigns
+30/10/10 trajectories to train/validation/test per fold. Every trajectory
+appears in validation once and in test once. Histories 1 and 5 yield respectively
 2,970/2,850 training pairs and 990/950 pairs in each held-out role.
 
-Each case root owns `data/`, `preparation.json`, `split.csv` and `folds.csv`.
-Its eight fits live under `runs/<model>-history-<H>` with independent settings,
+Each case root under `runs/all-problems-kfold/` owns `data/`,
+`preparation.json`, `split.csv` and `folds.csv`. Its 40 fits live under
+`runs/<model>-history-<H>-fold-<i>` with independent settings,
 checkpoints, CSV metrics, loss plots and completion summaries. Scientific
 arrays are shared within a case rather than copied into every fit. Model
 channels are derived from the declared field channels and history; LSNO/LFNO
@@ -669,7 +672,7 @@ integrity checks and match the requested source and split. Existing run
 settings must match exactly. A started fit cannot be resumed or overwritten;
 unstarted workers may be launched explicitly, or a new root chosen.
 
-The example uses 100 epochs, one GPU, per-rank batch size 2, hidden width 16,
+The example uses 100 epochs, eight GPUs, per-rank batch size 2, hidden width 16,
 four correction layers, AdamW at learning rate 0.001 with weight decay 0.0001,
 and four generation workers. FNO/LFNO correction cores use 32 × 32 modes;
 SNO/LSNO use the full-grid bank with the same explicit
@@ -680,7 +683,8 @@ matched automatically. Internal `max_step` limits are separate from saved
 observation intervals and do not establish numerical convergence.
 
 Both histories allow total world sizes 1, 2, 5 or 10 without validation
-padding. Four or eight ranks fail the divisibility check. The coordinator runs
+padding. With eight ranks, Lightning repeats two validation pairs per fold
+for each history. The coordinator runs
 once, outside distributed worker environments. External torchrun/Slurm and
 multi-node execution use `--prepare-only`, then individual `--worker` launches
 with matching configured counts and shared paths. The full N=256 campaign,
@@ -688,9 +692,9 @@ GPU execution and physical multi-node launches remain unverified. Raw fields
 alone require approximately 20.75 GiB, with additional artifacts and eager
 per-rank memory use.
 
-This unit covers the requested generated-case/model/history matrix and one
-holdout per case. Automatic resume or completed-run skipping, all-fold runs,
-normalization, held-out evaluation, rollouts and external tracking remain
+The benchmark runs the case/model/history matrix over every group K-fold
+partition and also supports single-holdout campaigns. Automatic resume or completed-run skipping,
+normalization and external tracking remain
 future work. The ordinary single-run runner retains its independent-data
 layout and optional U-Net settings; the benchmark example covers the four
 base model families.

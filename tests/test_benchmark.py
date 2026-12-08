@@ -87,22 +87,23 @@ class BenchmarkExpansionTests(unittest.TestCase):
     def expand(self, values, **options):
         return benchmark.expand_benchmark(write_request(self.root, values), **options)
 
-    def test_example_expands_every_case_model_history_combination(self):
+    def test_example_expands_every_case_model_history_fold_combination(self):
         """This test aims to verify that expand_benchmark produces the complete declared comparison matrix.
 
         Test ID: BM01a
-        Given: The checked-in example names fifteen problems, four models and histories one and five.
+        Given: The checked-in example names fifteen cases, four models, two histories and five folds.
         When: Expand its configurations without executing a fit.
-        Expect: Exactly the 120 distinct case/model/history combinations in that Cartesian product.
+        Expect: All 600 case/model/history/fold combinations have distinct output directories.
         Why: Missing or duplicate runs would make the benchmark comparison incomplete or repeated.
         """
         actual = [(
             run["data"]["generate"]["source"]["source_id"],
-            run["model"]["name"], run["data"]["history"],
+            run["model"]["name"], run["data"]["history"], run["data"]["fold"],
         ) for run in self.runs]
-        expected = set(itertools.product(CASE_NAMES, ("fno", "sno", "lfno", "lsno"), (1, 5)))
-        self.assertEqual(len(actual), 120)
+        expected = set(itertools.product(CASE_NAMES, ("fno", "sno", "lfno", "lsno"), (1, 5), range(5)))
+        self.assertEqual(len(actual), 600)
         self.assertEqual(set(actual), expected)
+        self.assertEqual(len({run["output_dir"] for run in self.runs}), 600)
 
     def test_example_preserves_common_simulation_budget(self):
         """This test aims to verify that expand_benchmark applies the same configured generation budget to every case.
@@ -122,30 +123,26 @@ class BenchmarkExpansionTests(unittest.TestCase):
                     {"N": 256, "T": 100, "dt": 0.01},
                 )
 
-    def test_example_requests_thirty_ten_ten_whole_trajectory_roles(self):
-        """This test aims to verify that expand_benchmark assigns the declared 30/10/10 trajectory counts.
+    def test_example_requests_five_seeded_group_folds(self):
+        """This test aims to verify that expand_benchmark requests the same five whole-trajectory folds for each fit.
 
         Test ID: BM01c
-        Given: Fifty generated trajectories with ten validation and ten test groups.
-        When: Inspect each expanded single-holdout declaration.
-        Expect: One fixed holdout leaves thirty training, ten validation and ten test trajectories.
+        Given: The checked-in benchmark uses fifty trajectories per case.
+        When: Inspect each expanded split declaration.
+        Expect: Every run requests group K-fold with five splits and seed 43.
         Why: The intended evaluation population must be determined before any trajectory is sliced.
         """
         for run in self.runs:
-            generated = run["data"]["generate"]
-            split = generated["split"]
-            self.assertEqual(split["policy"], "repeated_holdout")
-            self.assertEqual(split["n_repeats"], 1)
-            self.assertEqual(split["test_policy"], "fixed")
-            self.assertEqual(split["n_val_groups"], 10)
-            self.assertEqual(split["n_test_groups"], 10)
-            self.assertEqual(generated["source"]["n_records"] - 20, 30)
+            self.assertEqual(
+                run["data"]["generate"]["split"],
+                {"policy": "group_kfold", "n_splits": 5, "seed": 43},
+            )
 
     def test_models_and_histories_share_the_same_case_source_and_split(self):
         """This test aims to verify that expand_benchmark gives all comparisons within a case identical scientific requests.
 
         Test ID: BM01d
-        Given: Eight model/history combinations per checked-in problem case.
+        Given: Eight model/history combinations across five folds per checked-in case.
         When: Compare their generated sources and split declarations within each case.
         Expect: Every comparison uses the same source parameters, generation seed and split seed.
         Why: Changing scientific populations between models would confound the intended model comparison.
@@ -154,7 +151,7 @@ class BenchmarkExpansionTests(unittest.TestCase):
             requests = [run["data"]["generate"] for run in self.runs
                         if run["data"]["generate"]["source"]["source_id"] == name]
             with self.subTest(case=name):
-                self.assertEqual(len(requests), 8)
+                self.assertEqual(len(requests), 40)
                 self.assertTrue(all(request == requests[0] for request in requests))
                 self.assertEqual(requests[0]["source"]["generation_seed"], 31)
                 self.assertEqual(requests[0]["split"]["seed"], 43)
@@ -264,11 +261,11 @@ class BenchmarkExpansionTests(unittest.TestCase):
         Test ID: BM01k
         Given: The checked-in fifteen-case example and a filter for wave_isotropic and turbulence.
         When: Expand the filtered benchmark.
-        Expect: Sixteen runs cover only those two cases with all model/history combinations retained.
+        Expect: Eighty runs cover those two cases with every model, history and fold.
         Why: A targeted run must neither launch unselected simulations nor omit selected comparisons.
         """
         runs = benchmark.expand_benchmark(EXAMPLE, cases=["wave_isotropic", "turbulence"])
-        self.assertEqual(len(runs), 16)
+        self.assertEqual(len(runs), 80)
         self.assertEqual(
             {run["data"]["generate"]["source"]["source_id"] for run in runs},
             {"wave_isotropic", "turbulence"},
@@ -454,24 +451,34 @@ class BenchmarkExpansionTests(unittest.TestCase):
             with self.subTest(role=role), self.assertRaises(ValueError):
                 self.expand(values)
 
-    def test_benchmark_requires_exactly_one_holdout(self):
-        """This test aims to verify that expand_benchmark refuses split policies other than a single holdout.
+    def test_repeated_holdout_requires_one_repeat(self):
+        """This test aims to verify that expand_benchmark rejects a request for multiple repeated holdouts.
 
         Test ID: BM01x
-        Given: A three-fold group split or repeated holdout with two repeats.
-        When: Expand each request.
+        Given: A repeated holdout with two repeats.
+        When: Expand the benchmark request.
         Expect: ValueError requires repeated_holdout with n_repeats=1.
-        Why: Each comparison in this benchmark is defined against one common train/validation/test assignment.
+        Why: Repeated holdout benchmarks support a single assignment per case.
         """
-        splits = [
-            {"policy": "group_kfold", "n_splits": 3, "seed": 43},
-            {**small_benchmark()["data"]["split"], "n_repeats": 2},
-        ]
-        for split in splits:
-            values = small_benchmark()
-            values["data"]["split"] = split
-            with self.subTest(split=split), self.assertRaisesRegex(ValueError, "n_repeats=1"):
-                self.expand(values)
+        values = small_benchmark()
+        values["data"]["split"]["n_repeats"] = 2
+        with self.assertRaisesRegex(ValueError, "n_repeats=1"):
+            self.expand(values)
+
+    def test_group_kfold_requires_enough_trajectories(self):
+        """This test aims to verify that expand_benchmark rejects more group folds than generated trajectories.
+
+        Test ID: BM01af
+        Given: A six-fold request for five trajectories.
+        When: Expand the benchmark request.
+        Expect: A ValueError identifying n_splits.
+        Why: Every fold needs a trajectory to validate and test.
+        """
+        values = small_benchmark()
+        values["data"]["n_records"] = 5
+        values["data"]["split"] = {"policy": "group_kfold", "n_splits": 6, "seed": 43}
+        with self.assertRaisesRegex(ValueError, "n_splits"):
+            self.expand(values)
 
     def test_four_ranks_are_rejected_for_the_checked_in_validation_pairs(self):
         """This test aims to verify that expand_benchmark rejects four-rank validation that would repeat examples.
@@ -493,14 +500,14 @@ class BenchmarkExpansionTests(unittest.TestCase):
         Test ID: BM01z
         Given: The checked-in example uses GPU indices [0,2], producing world size two.
         When: Expand the benchmark with hardware resolution patched to fail if called.
-        Expect: All 120 runs retain [0,2], since both 990 and 950 validation pairs divide evenly.
+        Expect: All 600 runs retain [0,2], since both 990 and 950 validation pairs divide evenly.
         Why: Explicit visible-device selection must be supported while matrix inspection remains hardware independent.
         """
         values = json.loads(EXAMPLE.read_text())
         values["trainer"]["devices"] = [0, 2]
         with patch.object(benchmark, "trainer_options", side_effect=AssertionError("hardware probe")):
             runs = self.expand(values)
-        self.assertEqual(len(runs), 120)
+        self.assertEqual(len(runs), 600)
         self.assertTrue(all(run["trainer"]["devices"] == [0, 2] for run in runs))
 
     def test_time_spacing_must_be_positive_and_finite(self):
@@ -671,6 +678,41 @@ class BenchmarkPreparationTests(unittest.TestCase):
             self.assertEqual(saved["data"]["path"], "../..")
             self.assertEqual((output / saved["output_dir"]).resolve(), output)
             self.assertEqual((output / saved["data"]["path"]).resolve(), self.prepared)
+
+    def test_published_group_folds_share_one_rotating_partition(self):
+        """This test aims to verify that prepare_benchmark publishes each fit against its assigned shared fold.
+
+        Test ID: BM02j
+        Given: Fifty diffusion trajectories, five folds and two input histories.
+        When: Prepare the case and read every fit's published configuration and its saved fold.
+        Expect: Both histories use the same five disjoint 30/10/10 splits, with each trajectory validated and tested once.
+        Why: Reusing fold zero for later fits would silently repeat the same validation population.
+        """
+        values = small_benchmark()
+        values["data"]["split"] = {"policy": "group_kfold", "n_splits": 5, "seed": 43}
+        runs = benchmark.expand_benchmark(write_request(self.root, values))
+        benchmark.prepare_benchmark(runs)
+        records, plan = load_prepared(self.prepared)
+        all_groups = {record.group_id for record in records}
+        self.assertEqual(len(plan.folds), 5)
+        validation_groups = []
+        test_groups = []
+        for index, fold in enumerate(plan.folds):
+            train = {ref.group_id for ref in fold.train}
+            val = {ref.group_id for ref in fold.val}
+            test = {ref.group_id for ref in fold.test}
+            self.assertEqual((len(train), len(val), len(test)), (30, 10, 10))
+            self.assertEqual(train | val | test, all_groups)
+            self.assertTrue(train.isdisjoint(val) and train.isdisjoint(test) and val.isdisjoint(test))
+            validation_groups.extend(val)
+            test_groups.extend(test)
+            for history in values["histories"]:
+                output = self.prepared / "runs" / f"fno-history-{history}-fold-{index}"
+                saved = json.loads((output / "config.json").read_text())
+                self.assertEqual((output / saved["data"]["path"]).resolve(), self.prepared)
+                self.assertEqual(saved["data"]["fold"], index)
+        self.assertCountEqual(validation_groups, all_groups)
+        self.assertCountEqual(test_groups, all_groups)
 
     def test_matching_preparation_and_configs_are_reused_without_writes(self):
         """This test aims to verify that prepare_benchmark reuses identical scientific artifacts and run settings unchanged.
