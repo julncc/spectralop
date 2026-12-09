@@ -109,27 +109,27 @@ class BenchmarkExpansionTests(unittest.TestCase):
         """This test aims to verify that expand_benchmark applies the same configured generation budget to every case.
 
         Test ID: BM01b
-        Given: The checked-in example requests 64 trajectories, N=256, T=100 and dt=0.01.
+        Given: The checked-in example requests 1,024 trajectories, T=50 and dt=0.01.
         When: Inspect the generated source configuration for every expanded run.
-        Expect: Every source retains those four exact settings.
-        Why: Model comparisons must not silently use different population sizes, grids or observation schedules.
+        Expect: Every source retains those three exact settings.
+        Why: Model comparisons must not silently use different population sizes or observation schedules.
         """
         for run in self.runs:
             source = run["data"]["generate"]["source"]
             with self.subTest(output=run["output_dir"]):
-                self.assertEqual(source["n_records"], 64)
+                self.assertEqual(source["n_records"], 1024)
                 self.assertEqual(
-                    {key: source["parameters"][key] for key in ("N", "T", "dt")},
-                    {"N": 256, "T": 100, "dt": 0.01},
+                    {key: source["parameters"][key] for key in ("T", "dt")},
+                    {"T": 50, "dt": 0.01},
                 )
 
     def test_example_requests_seeded_group_folds(self):
         """This test aims to verify that expand_benchmark preserves the same four-fold scientific split request for each fit.
 
         Test ID: BM01c
-        Given: The checked-in benchmark uses 64 trajectories per case and group_kfold with four partitions and seed 43.
+        Given: The checked-in benchmark uses 1,024 trajectories per case and group_kfold with four partitions and seed 43.
         When: Inspect each expanded split declaration.
-        Expect: Every run retains group_kfold, n_splits=4 and seed 43, defining 16 validation, 16 test and 32 training trajectories per fold.
+        Expect: Every run retains group_kfold, n_splits=4 and seed 43, defining 256 validation, 256 test and 512 training trajectories per fold.
         Why: The intended evaluation population must be determined before any trajectory is sliced.
         """
         for run in self.runs:
@@ -448,12 +448,12 @@ class BenchmarkExpansionTests(unittest.TestCase):
         """This test aims to verify that expand_benchmark rejects case-local replacements for shared numerical settings.
 
         Test ID: BM01t
-        Given: A case repeats N, T or dt already present in the common data parameters.
+        Given: A case repeats T or dt already present in the common data parameters.
         When: Expand each request, even when the repeated value is equal.
         Expect: ValueError identifies a common-parameter override.
-        Why: A shared grid and observation contract must have one unambiguous declaration.
+        Why: The shared observation schedule must have one unambiguous declaration.
         """
-        for name in ("N", "T", "dt"):
+        for name in ("T", "dt"):
             values = small_benchmark()
             values["cases"][0]["parameters"][name] = values["data"]["parameters"][name]
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "override common parameters"):
@@ -605,9 +605,9 @@ class BenchmarkExpansionTests(unittest.TestCase):
         """This test aims to verify that every checked-in benchmark recipe reaches real Datum sampling with valid parameters.
 
         Test ID: BM01ab
-        Given: The fifteen expanded source recipes at N=256 and T=100, with numerical execution replaced by a first-job inspector.
+        Given: The fifteen expanded source recipes at N=128 (N=256 for narrow ridges) and T=50, with numerical execution replaced by a first-job inspector.
         When: Dispatch each source through Datum and consume its first sampled initial-condition job without calling its solver.
-        Expect: Every recipe supplies one initial-condition job, 100 times spaced by 0.01 and its declared one or two channels.
+        Expect: Every recipe supplies one initial-condition job, 50 times spaced by 0.01 and its declared one or two channels.
         Why: Structural benchmark parsing alone cannot detect unsupported numerical keywords or invalid sampler settings; this check does not attest solver accuracy.
         """
         def inspect_first_job(solver, jobs, *, workers, n_records):
@@ -627,14 +627,14 @@ class BenchmarkExpansionTests(unittest.TestCase):
                     args, kwargs, metadata = generate(GeneratedSourceConfig(**source))
                     expected_channels = 2 if source["problem"] == "controlled_wave" else 1
                     self.assertEqual(len(metadata["channel_names"]), expected_channels)
-                    np.testing.assert_allclose(metadata["times"], np.arange(100) * 0.01, rtol=1e-14, atol=1e-15)
+                    np.testing.assert_allclose(metadata["times"], np.arange(50) * 0.01, rtol=1e-14, atol=1e-15)
                     self.assertEqual(metadata["provenance"]["record_index"], 0)
 
     def test_checked_in_models_construct_at_the_requested_grid(self):
         """This test aims to verify that every distinct checked-in model configuration constructs at its requested spatial scale.
 
         Test ID: BM01ad
-        Given: The example's four model families, one- or two-channel fields, ten-frame histories, and 256-by-256 fixed grids.
+        Given: The example's four model families, one- or two-channel fields, ten-frame histories, and 64-by-64 training reference grids.
         When: Construct each of the eight distinct models on CPU, releasing it before constructing the next without evaluating any fields.
         Expect: Every constructor returns a PyTorch module with the requested input and output channel counts.
         Why: Signature validation cannot establish that numerical builder settings and declared shearlet banks work at the actual requested scale; this checks construction, not forward accuracy or training capacity.

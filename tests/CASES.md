@@ -474,10 +474,10 @@ This test aims to verify that expand_benchmark applies the same configured gener
 
 Method: `BenchmarkExpansionTests.test_example_preserves_common_simulation_budget`.
 
-- **Given:** The checked-in example requests 64 trajectories, N=256, T=100 and dt=0.01.
+- **Given:** The checked-in example requests 1,024 trajectories, T=50 and dt=0.01.
 - **When:** Inspect the generated source configuration for every expanded run.
-- **Expect:** Every source retains those four exact settings.
-- **Why:** Model comparisons must not silently use different population sizes, grids or observation schedules.
+- **Expect:** Every source retains those three exact settings.
+- **Why:** Model comparisons must not silently use different population sizes or observation schedules.
 
 ### BM01c — test_example_requests_seeded_group_folds
 
@@ -485,9 +485,9 @@ This test aims to verify that expand_benchmark preserves the same four-fold scie
 
 Method: `BenchmarkExpansionTests.test_example_requests_seeded_group_folds`.
 
-- **Given:** The checked-in benchmark uses 64 trajectories per case and group_kfold with four partitions and seed 43.
+- **Given:** The checked-in benchmark uses 1,024 trajectories per case and group_kfold with four partitions and seed 43.
 - **When:** Inspect each expanded split declaration.
-- **Expect:** Every run retains group_kfold, n_splits=4 and seed 43, defining 16 validation, 16 test and 32 training trajectories per fold.
+- **Expect:** Every run retains group_kfold, n_splits=4 and seed 43, defining 256 validation, 256 test and 512 training trajectories per fold.
 - **Why:** The intended evaluation population must be determined before any trajectory is sliced.
 
 ### BM01d — test_models_and_histories_share_the_same_case_source_and_split
@@ -716,10 +716,10 @@ This test aims to verify that expand_benchmark rejects case-local replacements f
 
 Method: `BenchmarkExpansionTests.test_case_parameters_cannot_override_common_numerics`.
 
-- **Given:** A case repeats N, T or dt already present in the common data parameters.
+- **Given:** A case repeats T or dt already present in the common data parameters.
 - **When:** Expand each request, even when the repeated value is equal.
 - **Expect:** ValueError identifies a common-parameter override.
-- **Why:** A shared grid and observation contract must have one unambiguous declaration.
+- **Why:** The shared observation schedule must have one unambiguous declaration.
 
 ### BM01u — test_unknown_structural_settings_are_rejected
 
@@ -826,9 +826,9 @@ This test aims to verify that every checked-in benchmark recipe reaches real Dat
 
 Method: `BenchmarkExpansionTests.test_checked_in_recipes_validate_and_sample_before_solver_execution`.
 
-- **Given:** The fifteen expanded source recipes at N=256 and T=100, with numerical execution replaced by a first-job inspector.
+- **Given:** The fifteen expanded source recipes at N=128 (N=256 for narrow ridges) and T=50, with numerical execution replaced by a first-job inspector.
 - **When:** Dispatch each source through Datum and consume its first sampled initial-condition job without calling its solver.
-- **Expect:** Every recipe supplies one initial-condition job, 100 times spaced by 0.01 and its declared one or two channels.
+- **Expect:** Every recipe supplies one initial-condition job, 50 times spaced by 0.01 and its declared one or two channels.
 - **Why:** Structural benchmark parsing alone cannot detect unsupported numerical keywords or invalid sampler settings; this check does not attest solver accuracy.
 
 ### BM01ad — test_checked_in_models_construct_at_the_requested_grid
@@ -837,7 +837,7 @@ This test aims to verify that every distinct checked-in model configuration cons
 
 Method: `BenchmarkExpansionTests.test_checked_in_models_construct_at_the_requested_grid`.
 
-- **Given:** The example's four model families, one- or two-channel fields, ten-frame histories, and 256-by-256 fixed grids.
+- **Given:** The example's four model families, one- or two-channel fields, ten-frame histories, and 64-by-64 training reference grids.
 - **When:** Construct each of the eight distinct models on CPU, releasing it before constructing the next without evaluating any fields.
 - **Expect:** Every constructor returns a PyTorch module with the requested input and output channel counts.
 - **Why:** Signature validation cannot establish that numerical builder settings and declared shearlet banks work at the actual requested scale; this checks construction, not forward accuracy or training capacity.
@@ -3502,16 +3502,16 @@ Method: `ContractTests.test_model_height_must_be_even`.
 - **Expect:** ValueError identifies the even-height requirement.
 - **Why:** The verified native Fourier predictor contract excludes odd-height inverse transforms.
 
-### L04i — test_forward_requires_the_declared_fixed_grid
+### L04i — test_forward_rejects_coarser_than_reference_grids
 
-This test aims to verify that LSNO rejects inputs whose grid differs from its fixed shearlet bank.
+This test aims to verify that LSNO rejects inputs coarser than its reference grid.
 
-Method: `ContractTests.test_forward_requires_the_declared_fixed_grid`.
+Method: `ContractTests.test_forward_rejects_coarser_than_reference_grids`.
 
-- **Given:** A model built for 8 by 10 and inputs sized 6 by 10 or 8 by 12.
+- **Given:** A model built for 8 by 10 and inputs sized 6 by 10 or 8 by 8.
 - **When:** Evaluate the model.
 - **Expect:** ValueError identifies size or spatial shape.
-- **Why:** A fixed bank and its transport configuration must not be silently reused on a different grid.
+- **Why:** Finer-grid transfer does not define how to discard learned frequencies on a coarser grid.
 
 ### L04j — test_forward_requires_the_declared_input_channel_count
 
@@ -3878,16 +3878,16 @@ Method: `FourierFactoryContractTests.test_builder_copies_the_original_full_spect
 - **Expect:** Saved model configuration still records (6,7) and every correction convolution still retains (6,4) rFFT bins.
 - **Why:** Later configuration edits must not mutate either the experiment metadata or the already constructed Fourier bandwidth.
 
-### A03f — test_fourier_transport_model_retains_the_declared_fixed_grid
+### A03f — test_fourier_transport_model_rejects_coarser_than_reference_grids
 
-This test aims to verify that LFNO rejects a changed input resolution despite using native Fourier layers.
+This test aims to verify that LFNO rejects an input coarser than its reference grid.
 
-Method: `FourierFactoryContractTests.test_fourier_transport_model_retains_the_declared_fixed_grid`.
+Method: `FourierFactoryContractTests.test_fourier_transport_model_rejects_coarser_than_reference_grids`.
 
-- **Given:** A model built for 8 by 10 and inputs with shape (2,3,8,12).
+- **Given:** A model built for 8 by 10 and inputs with shape (2,3,8,8).
 - **When:** Evaluate the complete model.
 - **Expect:** ValueError identifies the spatial shape or size mismatch.
-- **Why:** Native FNO resolution flexibility must not silently change the fixed-grid LSNO/LFNO comparison contract.
+- **Why:** LFNO and LSNO share an explicit reference-or-finer resolution contract.
 
 ### A03g — test_fourier_builder_rejects_a_shearlet_schedule
 
@@ -5953,16 +5953,16 @@ Method: `LayerValidationTests.test_input_channel_count_must_match`.
 - **Expect:** ValueError identifies the channel mismatch.
 - **Why:** Channel matrices must be applied to the channels declared at construction.
 
-### C01w — test_input_grid_must_match_the_bank
+### C01w — test_input_grid_must_not_be_coarser_than_the_bank
 
-This test aims to verify that SNOConv2d refuses a different spatial grid.
+This test aims to verify that SNOConv2d refuses a coarser spatial grid.
 
-Method: `LayerValidationTests.test_input_grid_must_match_the_bank`.
+Method: `LayerValidationTests.test_input_grid_must_not_be_coarser_than_the_bank`.
 
-- **Given:** A 12 by 10 layer and inputs shaped 10 by 10 or 12 by 11.
+- **Given:** A 12 by 10 layer and inputs shaped 10 by 10 or 12 by 8.
 - **When:** Evaluate the layer.
 - **Expect:** ValueError identifies the grid or spatial size mismatch.
-- **Why:** Learned matrices refer to basis functions sampled on one fixed grid.
+- **Why:** The defined transfer extends reference frequencies to finer grids only.
 
 ### C01x — test_input_requires_float32
 
@@ -10946,7 +10946,7 @@ Method: `PretrainingRunTests.test_joint_setup_adds_validation_without_test_pairs
 
 - **Given:** A two-stage run whose pair-construction calls are recorded.
 - **When:** Inspect the role sets produced by pretraining and joint setup.
-- **Expect:** The first setup has only train, and the second has train and val, with no test dataset.
+- **Expect:** Pretraining requests train alone; joint setup requests train then val separately, with no test dataset.
 - **Why:** Both stage boundaries and final held-out exclusion must remain explicit in the data pipeline.
 
 ### PR01j — test_completed_staged_run_cannot_be_overwritten
@@ -11160,16 +11160,16 @@ Method: `TransportModelTests.test_transport_rejects_incorrect_input_channel_coun
 - **Expect:** ValueError requires exactly three input channels.
 - **Why:** A wrong history length must fail before the predictor interprets the data.
 
-### PTM01i — test_transport_rejects_a_different_spatial_grid
+### PTM01i — test_transport_rejects_a_coarser_spatial_grid
 
-This test aims to verify that transport preserves the fixed-grid input contract.
+This test aims to verify that transport rejects input grids coarser than its reference.
 
-Method: `TransportModelTests.test_transport_rejects_a_different_spatial_grid`.
+Method: `TransportModelTests.test_transport_rejects_a_coarser_spatial_grid`.
 
 - **Given:** Models configured for an 8 by 10 grid and an 8 by 8 input.
 - **When:** Call transport.
-- **Expect:** ValueError identifies the required spatial shape.
-- **Why:** Pretraining must not use a different grid from the model's declared transport geometry.
+- **Expect:** ValueError identifies a grid coarser than the reference size.
+- **Why:** The supported transfer rule permits the reference or finer grids, not missing reference frequencies.
 
 ### PTM01j — test_transport_rejects_float64_model_inputs
 
@@ -12494,20 +12494,20 @@ This test aims to verify that benchmark expansion rejects an impossible rollout 
 
 Method: `RolloutConfigurationTests.test_campaign_rejects_forecast_beyond_declared_frames`.
 
-- **Given:** The 100-frame example with history ten and requested horizon 91.
+- **Given:** The 50-frame example with history ten and requested horizon 41.
 - **When:** Expand the benchmark without executing simulations.
-- **Expect:** ValueError identifying the need for at least 101 frames.
+- **Expect:** ValueError identifying the need for at least 51 frames.
 - **Why:** Dry-run validation must catch a costly campaign's impossible temporal request.
 
 ### RLC02b — test_prepared_campaign_has_exact_role_counts_in_every_fold
 
-This test aims to verify that the campaign saves 32/16/16 whole-trajectory roles in all four folds.
+This test aims to verify that the campaign saves 512/256/256 whole-trajectory roles in all four folds.
 
 Method: `PreparedCampaignFoldTests.test_prepared_campaign_has_exact_role_counts_in_every_fold`.
 
-- **Given:** The example's 64-record group K-fold configuration, reduced to one small diffusion case.
+- **Given:** The example's 1,024-record group K-fold configuration, reduced to one small diffusion case.
 - **When:** Prepare its actual Datum arrays and reload every saved fold.
-- **Expect:** Four folds, each with 32 training, 16 validation and 16 test groups.
+- **Expect:** Four folds, each with 512 training, 256 validation and 256 test groups.
 - **Why:** Every fit needs the declared population sizes, not only the fit using fold zero.
 
 ### RLC02d — test_prepared_campaign_roles_are_disjoint_in_every_fold
@@ -12516,7 +12516,7 @@ This test aims to verify that each saved campaign fold separates scientific grou
 
 Method: `PreparedCampaignFoldTests.test_prepared_campaign_roles_are_disjoint_in_every_fold`.
 
-- **Given:** Four saved folds over the campaign's 64 trajectories.
+- **Given:** Four saved folds over the campaign's 1,024 trajectories.
 - **When:** Compare training, validation and test group sets within each fold.
 - **Expect:** Every pair of role sets has an empty intersection.
 - **Why:** Frames from a training trajectory must never enter that fit's validation or test set.
@@ -12529,7 +12529,7 @@ Method: `PreparedCampaignFoldTests.test_prepared_campaign_tests_each_group_once`
 
 - **Given:** The prepared four-fold campaign and its complete scientific catalog.
 - **When:** Collect test group memberships across all saved folds.
-- **Expect:** Each of the 64 catalog group IDs occurs exactly once.
+- **Expect:** Each of the 1,024 catalog group IDs occurs exactly once.
 - **Why:** Repeating a fixed holdout would leave most trajectories without an out-of-training forecast.
 
 ### RLC02f — test_prepared_campaign_validates_each_group_once
@@ -12540,7 +12540,7 @@ Method: `PreparedCampaignFoldTests.test_prepared_campaign_validates_each_group_o
 
 - **Given:** The prepared four-fold campaign and its complete scientific catalog.
 - **When:** Collect validation group memberships across all saved folds.
-- **Expect:** Each of the 64 catalog group IDs occurs exactly once.
+- **Expect:** Each of the 1,024 catalog group IDs occurs exactly once.
 - **Why:** Cyclic validation should not silently reuse the same checkpoint-selection trajectories in every fold.
 
 ### RLC02g — test_published_campaign_workers_select_all_saved_folds
@@ -14114,9 +14114,9 @@ This test aims to verify that the campaign's validation count yields unique dist
 
 Method: `RolloutValidationConfigurationTests.test_campaign_validation_divides_across_eight_ranks_without_repetition`.
 
-- **Given:** The checked-in four-fold campaign with 64 independent trajectory groups and eight sampler ranks.
+- **Given:** The checked-in four-fold campaign with 1024 independent trajectory groups and eight sampler ranks.
 - **When:** Construct the seeded partition and gather each rank's deterministic validation sampler indices in every fold.
-- **Expect:** Each fold has sixteen indices appearing exactly once, with two samples on every rank.
+- **Expect:** Each fold has 256 indices appearing exactly once, with 32 samples on every rank.
 - **Why:** Repeated validation trajectories would change the checkpoint score's sample weighting.
 
 ### RVD01m — test_campaign_forecasts_frames_ten_through_thirty_nine
@@ -14125,10 +14125,10 @@ This test aims to verify that the campaign slices the same thirty forecast frame
 
 Method: `RolloutValidationConfigurationTests.test_campaign_forecasts_frames_ten_through_thirty_nine`.
 
-- **Given:** The campaign's history ten, both horizons thirty and 100 saved frames at dt=0.01, represented on a tiny spatial grid.
+- **Given:** The campaign's history ten, both horizons thirty and 50 saved frames at dt=0.01, represented on a tiny spatial grid.
 - **When:** Construct the configured training and validation sequences.
 - **Expect:** Both samples observe frames zero through nine and target frames ten through thirty-nine, at times 0.10 through 0.39.
-- **Why:** The forecast budget must count thirty predicted frames after the complete history, without consuming the remaining sixty observations.
+- **Why:** The forecast budget must count thirty predicted frames after the complete history, without consuming the remaining ten observations.
 
 ### RVD02a — test_validation_selects_one_initial_history_per_trajectory
 
@@ -14349,7 +14349,7 @@ Method: `RolloutValidationRunTests.test_result_declares_the_validation_selection
 
 - **Given:** Completed experiments with recursive validation horizon two.
 - **When:** Read the result's validation declaration.
-- **Expect:** mode rollout, horizon two, metric val_loss and temporal_reduction mean.
+- **Expect:** mode rollout, horizon two, metric val_loss, temporal_reduction mean, an 8x8 grid and spatial stride one.
 - **Why:** A portable result must identify its selection protocol without requiring interpretation of training settings.
 
 ### RVI02e — test_saved_checkpoint_retains_the_independent_validation_policy
@@ -15307,3 +15307,979 @@ Method: `DistributedPredictionInspectionTests.test_two_rank_fit_renders_and_publ
 - **When:** Launch the full CLI through torchrun and finish post-fit rendering after distributed training.
 - **Expect:** Exactly one writer call reports rank zero; one completed result links to readable train and validation PNG/GIF pairs.
 - **Why:** Rank checks and device handling must still work after Lightning finishes and tears down the distributed fit.
+
+## test_resolution_transfer.py
+
+### RST01a — test_reference_grid_retains_its_nyquist_mode
+
+This test aims to verify that SNOConv2d leaves reference-grid behavior unchanged.
+
+Method: `ResolutionTransferTests.test_reference_grid_retains_its_nyquist_mode`.
+
+- **Given:** An identity fullband layer on 8 by 10 and its column Nyquist cosine.
+- **When:** Evaluate on the declared reference grid.
+- **Expect:** The alternating field is reconstructed within float32 FFT rounding.
+- **Why:** The transfer cutoff must not remove frequencies during ordinary training.
+
+### RST01b — test_finer_grid_preserves_shared_signed_modes
+
+This test aims to verify that SNOConv2d maps signed physical frequencies correctly.
+
+Method: `ResolutionTransferTests.test_finer_grid_preserves_shared_signed_modes`.
+
+- **Given:** An 8 by 10 fullband identity and cosine modes with row indices -3 and 3.
+- **When:** Evaluate their samples on an 18 by 24 grid.
+- **Expect:** Each cosine is preserved within 3e-6 absolute float32 FFT error.
+- **Why:** Negative rows need signed-frequency placement, not a leading-array crop.
+
+### RST01c — test_transfer_removes_reference_nyquist_and_higher_modes
+
+This test aims to verify that SNOConv2d applies the strict reference cutoff.
+
+Method: `ResolutionTransferTests.test_transfer_removes_reference_nyquist_and_higher_modes`.
+
+- **Given:** An 8 by 10 reference layer and finer-grid modes at or above either cutoff.
+- **When:** Evaluate modes (4,1), (-4,1), (0,5), (6,1) and (0,7) on 16 by 20.
+- **Expect:** Every output is zero within 2e-6 absolute sampling/FFT error.
+- **Why:** Transferred spectra must not invent trained Nyquist interpretations or new bandwidth.
+
+### RST01d — test_finer_mode_uses_reference_bank_statistics
+
+This test aims to verify that SNOConv2d preserves learned reference-frequency responses.
+
+Method: `ResolutionTransferTests.test_finer_mode_uses_reference_bank_statistics`.
+
+- **Given:** A 16 by 20 directional layer with nonzero coefficients in all four basis terms.
+- **When:** Evaluate the same mode on 16 by 20 and 32 by 40, then sample every second output pixel.
+- **Expect:** Responses agree within 3e-6 absolute and 2e-5 relative FFT rounding.
+- **Why:** Recomputing basis normalization at the evaluation grid changes a learned multiplier.
+
+### RST01e — test_transfer_keeps_reference_band_count
+
+This test aims to verify that SNOConv2d does not add untrained finer-grid bands.
+
+Method: `ResolutionTransferTests.test_transfer_keeps_reference_band_count`.
+
+- **Given:** A 64 reference layer with seven radial levels, retaining 57 sampled bands.
+- **When:** Evaluate a 128 by 128 input with the same layer.
+- **Expect:** The learned coefficient tensor still has exactly 57 bands.
+- **Why:** A fresh 128 bank would contain 89 bands and introduce untrained parameters.
+
+### RST01f — test_transfer_preserves_parameter_and_buffer_objects
+
+This test aims to verify that SNOConv2d reuses its registered state during transfer.
+
+Method: `ResolutionTransferTests.test_transfer_preserves_parameter_and_buffer_objects`.
+
+- **Given:** References and value copies of every parameter and buffer in an 8 by 10 layer.
+- **When:** Evaluate on 16 by 20.
+- **Expect:** Every registered object and value remains unchanged.
+- **Why:** Validation must not invalidate optimizer parameter references or change checkpoint state.
+
+### RST01g — test_transferred_weight_receives_the_analytical_gradient
+
+This test aims to verify that SNOConv2d keeps gradients to shared coefficients.
+
+Method: `ResolutionTransferTests.test_transferred_weight_receives_the_analytical_gradient`.
+
+- **Given:** A fullband multiplier a=1 and one unit-amplitude cosine on 16 by 20.
+- **When:** Differentiate the mean squared output through the 8 by 10 reference layer.
+- **Expect:** The constant coefficient derivative is 2*a*mean(cosine^2)=1.
+- **Why:** Frequency gathering and output scattering must retain the learned coefficient graph.
+
+### RST01h — test_transferred_input_receives_the_analytical_gradient
+
+This test aims to verify that SNOConv2d keeps gradients to a supported input mode.
+
+Method: `ResolutionTransferTests.test_transferred_input_receives_the_analytical_gradient`.
+
+- **Given:** A unit-gain shared cosine on 16 by 20 with requires_grad=True.
+- **When:** Differentiate the mean squared output through an 8 by 10 layer.
+- **Expect:** The input derivative equals 2*input/320 within 2e-8 absolute rounding.
+- **Why:** Recursive predictions must remain differentiable when evaluated on finer grids.
+
+### RST01i — test_finer_skip_transform_preserves_storage
+
+This test aims to verify that SNOConv2d.transform preserves a finer-grid skip tensor.
+
+Method: `ResolutionTransferTests.test_finer_skip_transform_preserves_storage`.
+
+- **Given:** A 16 by 20 tensor and an 8 by 10 reference layer.
+- **When:** Transform the skip path with output_shape=(16,20).
+- **Expect:** The exact supplied tensor object is returned.
+- **Why:** Resolution transfer must not interpolate or copy native pointwise skip paths.
+
+### RST01j — test_transfer_rejects_coarser_axes
+
+This test aims to verify that SNOConv2d rejects unsupported spatial downsampling.
+
+Method: `ResolutionTransferTests.test_transfer_rejects_coarser_axes`.
+
+- **Given:** An 8 by 10 reference and runtime shapes (6,20) and (16,8).
+- **When:** Evaluate each grid.
+- **Expect:** ValueError identifies the coarser spatial size.
+- **Why:** This transfer rule defines extension to finer grids, not a restriction policy.
+
+### RST01k — test_transfer_requires_even_reference_and_runtime_axes
+
+This test aims to verify that SNOConv2d rejects unsupported odd-grid transfers.
+
+Method: `ResolutionTransferTests.test_transfer_requires_even_reference_and_runtime_axes`.
+
+- **Given:** Reference/runtime pairs (8,10)/(16,21) and (8,9)/(16,20).
+- **When:** Evaluate the differing resolution.
+- **Expect:** ValueError identifies the even-grid transfer requirement.
+- **Why:** Nyquist treatment for odd/even transfer is not silently inferred.
+
+### RST01l — test_minimum_even_reference_has_no_negative_row_slice
+
+This test aims to verify that SNOConv2d handles a two-row reference cutoff.
+
+Method: `ResolutionTransferTests.test_minimum_even_reference_has_no_negative_row_slice`.
+
+- **Given:** A 2 by 4 identity reference layer and a row-constant mode on 4 by 8.
+- **When:** Evaluate the finer grid.
+- **Expect:** The field is preserved within 1e-6 absolute float32 rounding.
+- **Why:** With no retained negative rows, an empty slice must not become the whole spectrum.
+
+### RST02a — test_native_sno_blocks_accept_finer_inputs
+
+This test aims to verify that build_sno integrates transfer with native blocks.
+
+Method: `ResolutionTransferTests.test_native_sno_blocks_accept_finer_inputs`.
+
+- **Given:** A two-layer SNO with reference size 8 by 10 and two input channels.
+- **When:** Evaluate a batch of three inputs on 16 by 20.
+- **Expect:** A finite tensor with shape (3,1,16,20).
+- **Why:** Spectral layers, native skip transforms and projection must agree on runtime resolution.
+
+### RST02b — test_lagrangian_identity_prediction_transfers_to_finer_grid
+
+This test aims to verify that initialized LSNO and LFNO preserve the selected finer-grid field.
+
+Method: `ResolutionTransferTests.test_lagrangian_identity_prediction_transfers_to_finer_grid`.
+
+- **Given:** Zero-output-projection models with reference 8 by 10 and a 16 by 20 two-channel history.
+- **When:** Evaluate each Lagrangian family on the finer grid.
+- **Expect:** The prediction equals the last channel within 2e-6 interpolation rounding.
+- **Why:** Reference-size guards and transport smoothing must support the common runtime grid.
+
+### RST02c — test_lagrangian_reference_output_is_unchanged_after_transfer
+
+This test aims to verify that finer-grid evaluation leaves subsequent reference predictions unchanged.
+
+Method: `ResolutionTransferTests.test_lagrangian_reference_output_is_unchanged_after_transfer`.
+
+- **Given:** An LSNO with a nonzero correction projection and an 8 by 10 reference input.
+- **When:** Evaluate on reference, finer, then reference grids without updating parameters.
+- **Expect:** The two reference predictions agree exactly.
+- **Why:** Validation must not replace a training bank or mutate model resolution state.
+
+### RST02d — test_checkpoint_after_transfer_replays_both_grids
+
+This test aims to verify that Lagrangian checkpoints retain their training-reference meaning.
+
+Method: `ResolutionTransferTests.test_checkpoint_after_transfer_replays_both_grids`.
+
+- **Given:** An LSNO evaluated at 16 by 20 after construction for 8 by 10.
+- **When:** Save its state, load with weights_only=True, and restore the same reference constructor.
+- **Expect:** Predictions replay exactly on both grids.
+- **Why:** A validation pass must not require constructing the checkpoint at the validation grid.
+
+### RST03a — test_explicit_smoothing_scales_by_each_reference_axis
+
+This test aims to verify that Lagrangian explicit sigma preserves its physical width.
+
+Method: `ResolutionTransferTests.test_explicit_smoothing_scales_by_each_reference_axis`.
+
+- **Given:** Reference size 8 by 10, sigma=(0.5,1) and runtime size 16 by 30.
+- **When:** Resolve the predictor smoothing widths.
+- **Expect:** Pixel widths (1,3), independently scaled by each axis.
+- **Why:** Holding pixels constant would change the transport predictor's physical smoothing.
+
+### RST03b — test_default_smoothing_uses_runtime_resolution
+
+This test aims to verify that Lagrangian default sigma uses the runtime grid.
+
+Method: `ResolutionTransferTests.test_default_smoothing_uses_runtime_resolution`.
+
+- **Given:** A reference 8 by 10 predictor with sigma=None.
+- **When:** Resolve smoothing on 16 by 30.
+- **Expect:** Pixel widths (16/64,30/64).
+- **Why:** Default physical smoothing must remain the same on reference and finer grids.
+
+### RST03c — test_standalone_sigma_retains_pixel_semantics_without_reference
+
+This test aims to verify that standalone StreamFunctionPredictor keeps explicit pixel widths.
+
+Method: `ResolutionTransferTests.test_standalone_sigma_retains_pixel_semantics_without_reference`.
+
+- **Given:** A standalone predictor with sigma=(0.5,1) and no reference_size.
+- **When:** Resolve smoothing on 16 by 30.
+- **Expect:** The original widths (0.5,1).
+- **Why:** Reference-based scaling must be explicit rather than inferred from the first input.
+
+### RST03d — test_forward_applies_resolved_smoothing
+
+This test aims to verify that StreamFunctionPredictor uses scaled sigma in its computation.
+
+Method: `ResolutionTransferTests.test_forward_applies_resolved_smoothing`.
+
+- **Given:** Reference 8 by 10, sigma=(0.5,1), scale=0.2 and a prescribed 16 by 20 sine stream.
+- **When:** Run the predictor with only its neural stream output replaced by that known field.
+- **Expect:** The curl of explicit smoothing with sigma=(1,2), multiplied by 0.2.
+- **Why:** Correct metadata alone would not establish that the velocity uses physical smoothing.
+
+### RST03e — test_reference_size_is_copied
+
+This test aims to verify that StreamFunctionPredictor owns its smoothing reference declaration.
+
+Method: `ResolutionTransferTests.test_reference_size_is_copied`.
+
+- **Given:** A predictor constructed with caller-owned reference_size=[8,10].
+- **When:** Mutate that list to [16,20].
+- **Expect:** The predictor retains (8,10) and resolves sigma=1 to (2,2) at 16 by 20.
+- **Why:** Configuration edits must not silently change an existing model's physical smoothing.
+
+### RST03f — test_predictor_checkpoint_rejects_different_smoothing_reference
+
+This test aims to verify that predictor checkpoints reject changed reference-grid semantics.
+
+Method: `ResolutionTransferTests.test_predictor_checkpoint_rejects_different_smoothing_reference`.
+
+- **Given:** Equal-shaped predictors with reference sizes 8 by 10 and 16 by 20.
+- **When:** Load the first predictor's state into the second.
+- **Expect:** ValueError identifies a configuration mismatch.
+- **Why:** Equal parameter shapes do not imply equal physical Gaussian widths.
+
+### RST03g — test_predictor_reference_requires_a_sequence
+
+This test aims to verify that StreamFunctionPredictor rejects scalar reference grids.
+
+Method: `ResolutionTransferTests.test_predictor_reference_requires_a_sequence`.
+
+- **Given:** reference_size set to an integer, string or dictionary.
+- **When:** Construct a predictor.
+- **Expect:** TypeError identifies reference_size.
+- **Why:** One number must not silently imply an undeclared pair of spatial axes.
+
+### RST03h — test_predictor_reference_requires_two_axes
+
+This test aims to verify that StreamFunctionPredictor requires two reference dimensions.
+
+Method: `ResolutionTransferTests.test_predictor_reference_requires_two_axes`.
+
+- **Given:** Empty, one-element and three-element reference_size sequences.
+- **When:** Construct a predictor.
+- **Expect:** ValueError identifies reference_size.
+- **Why:** Physical smoothing scaling needs exactly one declared spacing per spatial axis.
+
+### RST03i — test_predictor_reference_axes_require_integers
+
+This test aims to verify that StreamFunctionPredictor rejects noninteger reference dimensions.
+
+Method: `ResolutionTransferTests.test_predictor_reference_axes_require_integers`.
+
+- **Given:** Boolean, float and string values in a two-axis reference_size.
+- **When:** Construct a predictor.
+- **Expect:** TypeError identifies the offending reference_size axis.
+- **Why:** Grid counts must not be coerced or mistaken for numerical scale factors.
+
+### RST03j — test_predictor_reference_axes_require_two_pixels
+
+This test aims to verify that StreamFunctionPredictor rejects degenerate reference axes.
+
+Method: `ResolutionTransferTests.test_predictor_reference_axes_require_two_pixels`.
+
+- **Given:** A zero, negative or one-pixel axis in reference_size.
+- **When:** Construct a predictor.
+- **Expect:** ValueError identifies the offending reference_size axis.
+- **Why:** Periodic curl and sampling require at least two points on each declared axis.
+
+### RST03k — test_predictor_reference_requires_even_height
+
+This test aims to verify that StreamFunctionPredictor rejects an unsupported odd reference height.
+
+Method: `ResolutionTransferTests.test_predictor_reference_requires_even_height`.
+
+- **Given:** reference_size=(7,10).
+- **When:** Construct a predictor.
+- **Expect:** ValueError identifies the even-height requirement.
+- **Why:** A declared reference grid must itself satisfy the native Fourier predictor contract.
+
+## test_resolution_workflow.py
+
+### RW01a — test_all_families_finish_with_distinct_role_grids
+
+This test aims to verify that every campaign model trains and validates on its assigned grid.
+
+Method: `ResolutionWorkflowTests.test_all_families_finish_with_distinct_role_grids`.
+
+- **Given:** FNO, SNO, LFNO and LSNO with 8x8 training and 16x16 evaluation views of disjoint 32x32 source trajectories.
+- **When:** Complete one rollout-training epoch and read each saved run.
+- **Expect:** Completed runs report train 8x8 and validation/test 16x16.
+- **Why:** A successful constructor does not show that Lightning can switch grids within a fit.
+
+### RW01b — test_saved_validation_loss_replays_on_the_fine_grid
+
+This test aims to verify that checkpoint selection measured actual fine-grid predictions.
+
+Method: `ResolutionWorkflowTests.test_saved_validation_loss_replays_on_the_fine_grid`.
+
+- **Given:** Four saved best checkpoints and 16x16 validation views sampled with stride two from untouched 32x32 trajectories.
+- **When:** Independently replay two self-fed forecasts and compute task and transport terms.
+- **Expect:** Mean total losses match saved best_validation_loss within float32 reduction tolerance.
+- **Why:** Validating interpolated coarse predictions or reading the training role would select another objective.
+
+### RW01c — test_prediction_inspections_keep_each_roles_grid
+
+This test aims to verify that final prediction plots use each role's native sampled resolution.
+
+Method: `ResolutionWorkflowTests.test_prediction_inspections_keep_each_roles_grid`.
+
+- **Given:** Finished fits with coarse training and fine validation trajectories.
+- **When:** Capture arrays sent to the prediction renderer and read its manifest.
+- **Expect:** Training images use 8x8 and validation images use 16x16 for every family.
+- **Why:** A shared training description must not downsample validation inspections silently.
+
+### RW01d — test_test_forecasts_are_computed_at_fine_resolution
+
+This test aims to verify that held-out evaluation returns full fine-grid forecasts.
+
+Method: `ResolutionWorkflowTests.test_test_forecasts_are_computed_at_fine_resolution`.
+
+- **Given:** Four checkpoints trained at 8x8 and unseen 32x32 test records sampled at stride two.
+- **When:** Evaluate and capture individual and family-comparison predictions.
+- **Expect:** Every predicted field is 16x16 and summary.csv records [16,16].
+- **Why:** Upscaling stored coarse predictions would not exercise the transferred spectral layers.
+
+### RW01e — test_test_errors_match_direct_fine_grid_checkpoint_predictions
+
+This test aims to verify that held-out metrics compare checkpoint predictions against native test pixels.
+
+Method: `ResolutionWorkflowTests.test_test_errors_match_direct_fine_grid_checkpoint_predictions`.
+
+- **Given:** A saved transferred SNO and a 16x16 view of a 32x32 test trajectory.
+- **When:** Forecast two steps directly and through the evaluation writer.
+- **Expect:** Recorded L2 values match independent full-field Euclidean errors.
+- **Why:** Correct output shapes alone cannot detect coarse-grid or wrong-target metric computation.
+
+### RW01f — test_pretraining_records_only_coarse_training_members
+
+This test aims to verify that transport pretraining retains the coarse training role.
+
+Method: `ResolutionWorkflowTests.test_pretraining_records_only_coarse_training_members`.
+
+- **Given:** LFNO and LSNO transport stages before joint fitting on a four-fold preparation.
+- **When:** Inspect their saved one-step sample lineage.
+- **Expect:** All samples belong to train and the pretraining field is 8x8.
+- **Why:** Changing validation resolution must not feed fine held-out fields to the transport optimizer.
+
+### RW01g — test_architecture_artifact_records_source_and_role_grids
+
+This test aims to verify that saved architecture reports distinguish reference and observation grids.
+
+Method: `ResolutionWorkflowTests.test_architecture_artifact_records_source_and_role_grids`.
+
+- **Given:** A completed SNO with an 8x8 reference bank and 32x32 source data.
+- **When:** Read architecture.json and the selected checkpoint's embedded report.
+- **Expect:** Both identify source32, train8, val16, test16 and strides4/2/2.
+- **Why:** A single unlabeled size would make later reconstruction and interpretation ambiguous.
+
+### RW01h — test_resolution_transfer_report_excludes_reference_nyquist
+
+This test aims to verify that a fine-grid architecture description reports the strict reference cutoff.
+
+Method: `ResolutionWorkflowTests.test_resolution_transfer_report_excludes_reference_nyquist`.
+
+- **Given:** An 8x8 SNO checkpoint described at its 16x16 evaluation grid.
+- **When:** Resolve its runtime architecture metadata.
+- **Expect:** The spectral branch keeps seven signed vertical bins and four nonnegative horizontal bins.
+- **Why:** Reporting all fine-grid bins would claim spectral parameters that were never trained.
+
+### RW01i — test_evaluation_figures_use_the_same_sampled_reference_grid
+
+This test aims to verify that evaluation plots sample the numerical reference at the test stride.
+
+Method: `ResolutionWorkflowTests.test_evaluation_figures_use_the_same_sampled_reference_grid`.
+
+- **Given:** A 32x32 source trajectory and two 16x16 test predictions with stride two.
+- **When:** Pass them through the evaluation figure adapter with the renderer mocked.
+- **Expect:** The reference pixels equal source frames two and three sliced at every second point.
+- **Why:** Comparing fine-grid predictions to an unsampled source would misalign values or fail rendering.
+
+### RW01j — test_evaluation_checks_coordinates_discarded_by_sampling
+
+This test aims to verify that test evaluation validates the entire source geometry before sampling.
+
+Method: `ResolutionWorkflowTests.test_evaluation_checks_coordinates_discarded_by_sampling`.
+
+- **Given:** A stride-two test record whose source x coordinate at discarded index one was changed.
+- **When:** Check its compatibility with the saved fit.
+- **Expect:** A grid mismatch error although all retained coordinates remain unchanged.
+- **Why:** Spatial sampling must not hide an incompatible scientific source grid.
+
+### RW02a — test_selection_rejects_different_validation_grids
+
+This test aims to verify that family ranking rejects scores obtained at different resolutions.
+
+Method: `ResolutionCriterionTests.test_selection_rejects_different_validation_grids`.
+
+- **Given:** Two otherwise identical FNO fits validated at 64x64 and 128x128.
+- **When:** Select the family winner by saved validation loss.
+- **Expect:** A ValueError identifies incompatible validation criteria.
+- **Why:** A lower coarse-grid error must not silently compete with a fine-grid validation score.
+
+### RW03a — test_two_rank_sno_fit_validates_on_the_finer_grid
+
+This test aims to verify that distributed SNO fitting switches to a finer validation grid without replacing its reference buffers.
+
+Method: `DistributedResolutionTests.test_two_rank_sno_fit_validates_on_the_finer_grid`.
+
+- **Given:** Two CPU ranks, four 8x8 training views and two disjoint 16x16 validation trajectories.
+- **When:** Run one rollout epoch through the real torchrun CLI and independently replay its selected checkpoint.
+- **Expect:** The fit completes with world_size two and its saved validation loss matches native 16x16 predictions.
+- **Why:** Single-process grid transfer does not exercise DDP buffer broadcasts or distributed validation aggregation.
+
+## test_spatial_configuration.py
+
+### SRC01a — test_omitted_strides_keep_every_source_point
+
+This test aims to verify that load_experiment_config defaults every role to stride one.
+
+Method: `SpatialConfigurationTests.test_omitted_strides_keep_every_source_point`.
+
+- **Given:** An experiment whose data section omits spatial_stride.
+- **When:** Resolve the JSON configuration.
+- **Expect:** train, val and test each explicitly contain stride one.
+- **Why:** A configuration without spatial sampling must retain its full source grid.
+
+### SRC01b — test_explicit_role_strides_are_preserved
+
+This test aims to verify that load_experiment_config preserves different train and evaluation strides.
+
+Method: `SpatialConfigurationTests.test_explicit_role_strides_are_preserved`.
+
+- **Given:** An eight-point source with train stride two and validation/test stride one.
+- **When:** Resolve the JSON configuration.
+- **Expect:** The saved mapping remains train=2, val=1 and test=1.
+- **Why:** Resolving one role must not silently apply its resolution to the other roles.
+
+### SRC01c — test_stride_mapping_is_owned
+
+This test aims to verify that _spatial_stride_settings owns the resolved role mapping.
+
+Method: `SpatialConfigurationTests.test_stride_mapping_is_owned`.
+
+- **Given:** A caller dictionary with train stride two and both evaluation strides one.
+- **When:** Resolve it and then change the caller's training stride to four.
+- **Expect:** The resolved training stride stays two.
+- **Why:** Later request edits must not silently change the data used by an existing fit.
+
+### SRC01d — test_supplied_mapping_requires_every_role
+
+This test aims to verify that load_experiment_config rejects an omitted role in a supplied stride mapping.
+
+Method: `SpatialConfigurationTests.test_supplied_mapping_requires_every_role`.
+
+- **Given:** The explicit mapping is missing train, val or test.
+- **When:** Resolve each JSON configuration.
+- **Expect:** ValueError names the missing data.spatial_stride setting.
+- **Why:** An explicitly configured transfer must declare the resolution of every role.
+
+### SRC01e — test_unknown_stride_role_is_rejected
+
+This test aims to verify that load_experiment_config rejects misspelled spatial roles.
+
+Method: `SpatialConfigurationTests.test_unknown_stride_role_is_rejected`.
+
+- **Given:** A complete stride mapping also contains validation=1.
+- **When:** Resolve the JSON configuration.
+- **Expect:** ValueError identifies the unknown data.spatial_stride setting.
+- **Why:** Ignoring a misspelled role could evaluate on an unintended grid.
+
+### SRC01f — test_stride_section_requires_an_object
+
+This test aims to verify that load_experiment_config refuses nonmapping spatial strides.
+
+Method: `SpatialConfigurationTests.test_stride_section_requires_an_object`.
+
+- **Given:** spatial_stride is null, two, a string or a three-item list.
+- **When:** Resolve each JSON configuration.
+- **Expect:** TypeError requires data.spatial_stride to be a JSON object.
+- **Why:** A scalar or positional list cannot explicitly identify each scientific role.
+
+### SRC01g — test_each_stride_requires_an_integer
+
+This test aims to verify that load_experiment_config does not coerce role strides into integers.
+
+Method: `SpatialConfigurationTests.test_each_stride_requires_an_integer`.
+
+- **Given:** Each role in turn receives True, 2.0, '2' or null.
+- **When:** Resolve each JSON configuration.
+- **Expect:** TypeError names that role's stride.
+- **Why:** Sampling indices must have an explicit integer interpretation.
+
+### SRC01h — test_each_stride_must_be_positive
+
+This test aims to verify that load_experiment_config refuses zero or negative spatial strides.
+
+Method: `SpatialConfigurationTests.test_each_stride_must_be_positive`.
+
+- **Given:** Each role in turn receives zero or minus one.
+- **When:** Resolve each JSON configuration.
+- **Expect:** ValueError names that role's stride.
+- **Why:** Empty or reversed spatial sampling is not a supported role grid.
+
+### SRC01i — test_generated_grid_must_be_divisible_for_every_role
+
+This test aims to verify that load_experiment_config rejects uneven sampling before simulation.
+
+Method: `SpatialConfigurationTests.test_generated_grid_must_be_divisible_for_every_role`.
+
+- **Given:** An eight-point generated grid with stride three for one role.
+- **When:** Resolve each role's request without preparing data.
+- **Expect:** ValueError identifies the stride that does not divide grid size eight.
+- **Why:** Periodic subsampling must have equal spacing across its wrap boundary.
+
+### SRC01j — test_existing_source_can_defer_dimension_checks_until_loading
+
+This test aims to verify that load_experiment_config accepts strides before an imported grid is read.
+
+Method: `SpatialConfigurationTests.test_existing_source_can_defer_dimension_checks_until_loading`.
+
+- **Given:** A data path without a generation request and explicit strides 2/1/1.
+- **When:** Resolve the JSON configuration.
+- **Expect:** The role mapping is preserved without reading or creating the source.
+- **Why:** Imported field dimensions are unavailable to the configuration-only API.
+
+### SRC01k — test_portable_settings_preserve_role_strides
+
+This test aims to verify that saved_experiment_config retains every role's sampling declaration.
+
+Method: `SpatialConfigurationTests.test_portable_settings_preserve_role_strides`.
+
+- **Given:** A resolved experiment with strides 2/1/1.
+- **When:** Save portable settings and load them again from the temporary directory.
+- **Expect:** All three strides equal their original values.
+- **Why:** Moving an experiment must not change the resolution of its saved training or evaluation task.
+
+### SRC02a — test_campaign_declares_training_and_evaluation_resolutions
+
+This test aims to verify that expand_benchmark retains the campaign's 64-to-128 role grid declaration.
+
+Method: `SpatialBenchmarkTests.test_campaign_declares_training_and_evaluation_resolutions`.
+
+- **Given:** Canonical size 128 with strides 2/1/1, or narrow-ridge size 256 with strides 4/2/2.
+- **When:** Expand every case, family and fold.
+- **Expect:** Each run retains its declared strides, giving grids 64/128/128 for train/val/test.
+- **Why:** Fine-grid evaluation must not silently reuse the training stride.
+
+### SRC02b — test_campaign_fixed_models_use_the_training_grid
+
+This test aims to verify that expand_benchmark builds fixed spectral banks at the training resolution.
+
+Method: `SpatialBenchmarkTests.test_campaign_fixed_models_use_the_training_grid`.
+
+- **Given:** Source size 128 with training stride two, or ridge size 256 with training stride four.
+- **When:** Inspect every expanded fixed-grid model declaration.
+- **Expect:** Each size is [64,64], independently of the fine validation and test grids.
+- **Why:** A training reference bank must not be constructed at an unseen evaluation resolution.
+
+### SRC02c — test_campaign_fno_does_not_receive_a_fixed_size
+
+This test aims to verify that expand_benchmark leaves native FNO resolution handling explicit.
+
+Method: `SpatialBenchmarkTests.test_campaign_fno_does_not_receive_a_fixed_size`.
+
+- **Given:** The campaign's FNO fits train on spatially sampled 64-by-64 fields.
+- **When:** Inspect their public constructor settings.
+- **Expect:** No size argument is passed to FNO.
+- **Why:** Deriving a reference bank for other families must not invent an unsupported native FNO argument.
+
+### SRC02d — test_omitted_benchmark_strides_preserve_source_resolution
+
+This test aims to verify that expand_benchmark defaults an omitted role stride declaration to one.
+
+Method: `SpatialBenchmarkTests.test_omitted_benchmark_strides_preserve_source_resolution`.
+
+- **Given:** A small benchmark with an eight-point source and no spatial_stride setting.
+- **When:** Expand its two history configurations.
+- **Expect:** Both runs explicitly retain train=val=test=1.
+- **Why:** Existing explicit source grids must not be reduced by an unrelated campaign example's defaults.
+
+### SRC02e — test_benchmark_strides_must_divide_the_canonical_grid
+
+This test aims to verify that expand_benchmark rejects a nondividing role stride before creating runs.
+
+Method: `SpatialBenchmarkTests.test_benchmark_strides_must_divide_the_canonical_grid`.
+
+- **Given:** Source size eight and stride three assigned to each role in turn.
+- **When:** Expand the benchmark without preparing arrays.
+- **Expect:** ValueError identifies the offending role and grid size.
+- **Why:** A campaign dry run should reject inconsistent sampling before expensive generation begins.
+
+### SRC02f — test_benchmark_rejects_an_incomplete_role_mapping
+
+This test aims to verify that expand_benchmark applies the explicit three-role stride contract.
+
+Method: `SpatialBenchmarkTests.test_benchmark_rejects_an_incomplete_role_mapping`.
+
+- **Given:** A benchmark provides only train stride two.
+- **When:** Expand its configuration.
+- **Expect:** ValueError reports missing data.spatial_stride roles.
+- **Why:** A campaign must not silently choose evaluation resolutions omitted from an explicit mapping.
+
+### SRC02g — test_role_strides_do_not_change_the_canonical_source
+
+This test aims to verify that expand_benchmark keeps spatial sampling outside scientific generation.
+
+Method: `SpatialBenchmarkTests.test_role_strides_do_not_change_the_canonical_source`.
+
+- **Given:** Identical small requests with no stride declaration or explicit strides 2/1/1.
+- **When:** Compare their expanded Datum generation settings.
+- **Expect:** Source parameters, scientific population and fold request are identical.
+- **Why:** Coarse training must slice one canonical experiment instead of generating another physical dataset.
+
+### SRC02h — test_expanded_stride_mappings_do_not_share_mutable_state
+
+This test aims to verify that expand_benchmark gives each fit its own stride mapping.
+
+Method: `SpatialBenchmarkTests.test_expanded_stride_mappings_do_not_share_mutable_state`.
+
+- **Given:** Two histories expanded from a request with strides 2/1/1.
+- **When:** Change the first fit's training stride to four.
+- **Expect:** The second fit's data settings remain unchanged.
+- **Why:** A per-fit override must not alter another model's scientific sampling.
+
+### SRC02i — test_dry_run_prints_resolved_training_grid_without_execution
+
+This test aims to verify that the benchmark dry-run CLI exposes resolved multiresolution settings.
+
+Method: `SpatialBenchmarkTests.test_dry_run_prints_resolved_training_grid_without_execution`.
+
+- **Given:** The checked-in campaign and a selected anisotropic-diffusion case; execution fails if called.
+- **When:** Invoke main with --dry-run and capture its JSON output.
+- **Expect:** Sixteen fits contain canonical size 128, role strides 2/1/1 and fixed model size 64.
+- **Why:** Users must be able to inspect the coarse-to-fine workflow without launching simulation or GPUs.
+
+### SRC03a — test_campaign_dense_ridge_sources_retain_their_required_grid
+
+This test aims to verify that expand_benchmark keeps the two narrow-ridge sources at size 256.
+
+Method: `SpatialBenchmarkTests.test_campaign_dense_ridge_sources_retain_their_required_grid`.
+
+- **Given:** The campaign's bent-ridge and anisotropic-ridge cases declare a denser canonical source.
+- **When:** Expand those cases without generating fields.
+- **Expect:** Every source has N=256 while its resolved model training size remains 64.
+- **Why:** Meeting the samplers' minimum width resolution must not change the declared model comparison grid.
+
+### SRC03b — test_other_campaign_sources_retain_the_common_grid
+
+This test aims to verify that expand_benchmark leaves all other campaign sources at size 128.
+
+Method: `SpatialBenchmarkTests.test_other_campaign_sources_retain_the_common_grid`.
+
+- **Given:** Thirteen campaign cases do not request a denser source grid.
+- **When:** Inspect their expanded Datum requests.
+- **Expect:** Each source retains N=128.
+- **Why:** A ridge-specific sampling exception must not silently increase every simulation's cost.
+
+### SRC03c — test_case_grid_override_uses_its_own_stride_mapping
+
+This test aims to verify that expand_benchmark resolves a case's grid and sampling together.
+
+Method: `SpatialBenchmarkTests.test_case_grid_override_uses_its_own_stride_mapping`.
+
+- **Given:** Common N=8, but one case requests N=16 with train/val/test strides 4/2/2.
+- **When:** Expand the case with a fixed-grid SNO model.
+- **Expect:** The saved source stays size 16, role strides stay 4/2/2, and the model size is [4,4].
+- **Why:** Deriving model size from the common grid would construct a different training operator.
+
+### SRC03d — test_case_grid_override_inherits_shared_strides_when_omitted
+
+This test aims to verify that expand_benchmark inherits the common sampling mapping for a source-size override.
+
+Method: `SpatialBenchmarkTests.test_case_grid_override_inherits_shared_strides_when_omitted`.
+
+- **Given:** Common strides 2/1/1 and one case overriding N=8 with N=16 without its own mapping.
+- **When:** Expand the case with a fixed-grid SNO model.
+- **Expect:** The model uses size [8,8] and the run retains strides 2/1/1.
+- **Why:** A source-size override must still derive the training grid from the resolved role sampling.
+
+### SRC03e — test_case_strides_must_divide_the_overridden_source_grid
+
+This test aims to verify that expand_benchmark checks divisibility against the actual case source.
+
+Method: `SpatialBenchmarkTests.test_case_strides_must_divide_the_overridden_source_grid`.
+
+- **Given:** A case overrides N=8 with N=10 and declares training stride four.
+- **When:** Expand its configuration.
+- **Expect:** ValueError reports that stride four does not divide source size ten.
+- **Why:** Validating only the common grid would accept uneven sampling of the actual generated field.
+
+### SRC03f — test_case_stride_override_requires_all_roles
+
+This test aims to verify that expand_benchmark rejects a partial case-specific sampling mapping.
+
+Method: `SpatialBenchmarkTests.test_case_stride_override_requires_all_roles`.
+
+- **Given:** A case overrides only its train stride and omits val and test.
+- **When:** Expand the configuration.
+- **Expect:** ValueError identifies the missing data.spatial_stride roles.
+- **Why:** An exception must declare its complete sampling contract instead of mixing implicit role resolutions.
+
+### SRC03g — test_explicit_null_case_stride_is_rejected
+
+This test aims to verify that expand_benchmark rejects null as an explicit case sampling mapping.
+
+Method: `SpatialBenchmarkTests.test_explicit_null_case_stride_is_rejected`.
+
+- **Given:** A case includes spatial_stride=null.
+- **When:** Expand the JSON configuration.
+- **Expect:** TypeError requires a data.spatial_stride object.
+- **Why:** Omitting an optional mapping and supplying an invalid mapping must have distinct meanings.
+
+### SRC03h — test_campaign_uses_a_new_resolution_named_output_root
+
+This test aims to verify that expand_benchmark places the changed campaign in its own output tree.
+
+Method: `SpatialBenchmarkTests.test_campaign_uses_a_new_resolution_named_output_root`.
+
+- **Given:** The checked-in campaign changes population, source grids and role sampling.
+- **When:** Resolve its run output paths.
+- **Expect:** Every path belongs to all-problems-rollout-kfold-64-to-128.
+- **Why:** Changed scientific settings must not collide with an existing campaign's data or checkpoints.
+
+## test_spatial_sampling.py
+
+### SS01a — test_pairs_take_point_samples_in_every_history_channel
+
+This test aims to verify that trajectory_pairs samples the same spatial points in every input and target channel.
+
+Method: `SpatialSamplingTests.test_pairs_take_point_samples_in_every_history_channel`.
+
+- **Given:** Values 1000*time + 100*channel + 10*x + y on a 4-by-6 grid and history two.
+- **When:** Read the first pair with spatial_stride two.
+- **Expect:** Each frame contains points [[0,2,4],[20,22,24]] plus its time and channel offsets.
+- **Why:** Averaging pixels, swapping axes or applying different views to targets would train a different operator.
+
+### SS01b — test_rollout_samples_each_consecutive_target_frame
+
+This test aims to verify that trajectory_rollout retains all forecast frames while sampling their spatial grid.
+
+Method: `SpatialSamplingTests.test_rollout_samples_each_consecutive_target_frame`.
+
+- **Given:** A six-frame trajectory, history two, horizon three and spatial_stride two.
+- **When:** Read the first training rollout.
+- **Expect:** Targets have shape (3,2,2,3) and contain frames two, three and four at the declared coarse points.
+- **Why:** A spatial stride must never skip temporal observations or shorten the forecast.
+
+### SS01c — test_view_description_retains_exact_source_point_coordinates
+
+This test aims to verify that trajectory_pairs reports coordinates of the actual sampled points.
+
+Method: `SpatialSamplingTests.test_view_description_retains_exact_source_point_coordinates`.
+
+- **Given:** Source coordinates x=[0,1/4,1/2,3/4] and y=j/6 on a 4-by-6 grid.
+- **When:** Request spatial_stride two.
+- **Expect:** View shape (2,2,3), packed input shape (4,2,3), x=[0,1/2] and y=[0,1/3,2/3], while the dataset retains source shape (2,4,6).
+- **Why:** Regenerating endpoint-inclusive coordinates would change the physical locations of training values.
+
+### SS01d — test_spatial_sampling_preserves_temporal_lineage
+
+This test aims to verify that trajectory_rollout keeps record identities and physical times unchanged by spatial sampling.
+
+Method: `SpatialSamplingTests.test_spatial_sampling_preserves_temporal_lineage`.
+
+- **Given:** The same six-frame record selected with spatial strides one and two.
+- **When:** Compare its rollout sample_info dictionaries.
+- **Expect:** Both report record a, group-a, input frames [0,1] and target frames [2,3,4] with identical physical times.
+- **Why:** Coarse views must remain attached to their original scientific group and forecast interval.
+
+### SS01e — test_stride_one_preserves_native_values
+
+This test aims to verify that an explicit spatial_stride one preserves native pair and rollout tensors.
+
+Method: `SpatialSamplingTests.test_stride_one_preserves_native_values`.
+
+- **Given:** Identical records with spatial_stride omitted or explicitly one.
+- **When:** Read the first sample from both public slicing functions.
+- **Expect:** Input and target tensors are exactly equal in both cases.
+- **Why:** Introducing coarse views must not alter the default native-grid training path.
+
+### SS01f — test_stride_requires_an_integer
+
+This test aims to verify that both trajectory slicers reject noninteger spatial strides.
+
+Method: `SpatialSamplingTests.test_stride_requires_an_integer`.
+
+- **Given:** spatial_stride values True, 2.0, '2' and None.
+- **When:** Construct pairs and rollouts for each value.
+- **Expect:** TypeError names spatial_stride.
+- **Why:** Implicit coercion could silently change the sampling grid.
+
+### SS01g — test_stride_must_be_positive
+
+This test aims to verify that both trajectory slicers reject zero and negative spatial strides.
+
+Method: `SpatialSamplingTests.test_stride_must_be_positive`.
+
+- **Given:** spatial_stride zero or minus one.
+- **When:** Construct pairs and rollouts.
+- **Expect:** ValueError names spatial_stride.
+- **Why:** Empty or reversed spatial selections do not describe the configured forward grid.
+
+### SS01h — test_stride_must_divide_both_spatial_dimensions
+
+This test aims to verify that trajectory sampling rejects a stride that does not divide both source dimensions.
+
+Method: `SpatialSamplingTests.test_stride_must_divide_both_spatial_dimensions`.
+
+- **Given:** A 4-by-6 source grid and strides three, four or eight.
+- **When:** Construct pairs and rollouts.
+- **Expect:** ValueError states that spatial_stride must divide both source grid dimensions.
+- **Why:** Uneven endpoint coverage must not be presented as an exact integer grid reduction.
+
+### SS01i — test_unselected_roles_are_not_read_when_sampling
+
+This test aims to verify that spatial sampling reads only the explicitly selected scientific role.
+
+Method: `SpatialSamplingTests.test_unselected_roles_are_not_read_when_sampling`.
+
+- **Given:** Readable validation record b and train/test records that raise on any field access.
+- **When:** Construct validation pairs with spatial_stride two.
+- **Expect:** Four validation pairs are returned without accessing either unselected record's fields.
+- **Why:** Spatial transformation must happen after identity-based role selection.
+
+### SS01j — test_discarded_source_coordinates_still_must_agree
+
+This test aims to verify that trajectory sampling compares source coordinates before discarding spatial points.
+
+Method: `SpatialSamplingTests.test_discarded_source_coordinates_still_must_agree`.
+
+- **Given:** Two training records differ only at source x coordinate one, which spatial_stride two would omit.
+- **When:** Construct their coarse training pairs.
+- **Expect:** ValueError reports different grid coordinates.
+- **Why:** Equal retained points do not establish that trajectories share the same complete source geometry.
+
+### SS01k — test_returned_samples_do_not_mutate_source_or_later_samples
+
+This test aims to verify that coarse trajectory samples own writable tensors independently of their source.
+
+Method: `SpatialSamplingTests.test_returned_samples_do_not_mutate_source_or_later_samples`.
+
+- **Given:** A coarse training pair and an unchanged copy of its canonical source values.
+- **When:** Overwrite the returned input and target tensors.
+- **Expect:** The source remains identical and a fresh sample retains its original values.
+- **Why:** A strided NumPy view must not expose shared scientific storage to a training transform.
+
+### SS01l — test_description_helper_returns_owned_metadata
+
+This test aims to verify that _spatial_description does not share mutable metadata with its source description.
+
+Method: `SpatialSamplingTests.test_description_helper_returns_owned_metadata`.
+
+- **Given:** A canonical description and its stride-two view.
+- **When:** Change the view's first x coordinate and first channel name.
+- **Expect:** The canonical coordinate remains zero and its first channel remains u.
+- **Why:** Saving or annotating a view must not change the original scientific metadata.
+
+### SS02a — test_runtime_train_and_validation_batches_use_declared_grids
+
+This test aims to verify that TrajectoryData loads coarse training and native validation tensors in one fit.
+
+Method: `SpatialRoleDataTests.test_runtime_train_and_validation_batches_use_declared_grids`.
+
+- **Given:** Canonical 128-by-128 fields, train stride two, validation stride one, history two and horizons three/two.
+- **When:** Read one batch from each loader after setup.
+- **Expect:** Training shapes (1,4,64,64)/(1,3,2,64,64); validation shapes (1,4,128,128)/(1,2,2,128,128).
+- **Why:** A shared description or transform must not force validation onto the training grid.
+
+### SS02b — test_summary_distinguishes_source_and_each_role_grid
+
+This test aims to verify that TrajectoryData records the canonical geometry and all declared role views.
+
+Method: `SpatialRoleDataTests.test_summary_distinguishes_source_and_each_role_grid`.
+
+- **Given:** Canonical 128-by-128 fields with train stride two and native validation/test views.
+- **When:** Inspect setup's data summary.
+- **Expect:** Source shape (2,128,128), train shape (2,64,64), validation/test shapes (2,128,128), exact strides and no rollout-only keys in field descriptions.
+- **Why:** Evaluation and checkpoint reconstruction need explicit grids rather than treating the training view as the source.
+
+### SS02c — test_sampling_metadata_uses_each_roles_actual_tensor_shapes
+
+This test aims to verify that TrajectoryData names tensor shapes from the selected role's spatial view.
+
+Method: `SpatialRoleDataTests.test_sampling_metadata_uses_each_roles_actual_tensor_shapes`.
+
+- **Given:** Training stride two with horizon three and validation stride one with horizon two.
+- **When:** Inspect sampling metadata after setup.
+- **Expect:** Train target_shape is [3,2,64,64] and validation target_shape is [2,2,128,128].
+- **Why:** Reusing training metadata would misdescribe native-grid validation batches.
+
+### SS02d — test_pretraining_derives_heldout_metadata_without_field_access
+
+This test aims to verify that train-only setup derives role grids without reading held-out scientific fields.
+
+Method: `SpatialRoleDataTests.test_pretraining_derives_heldout_metadata_without_field_access`.
+
+- **Given:** Readable canonical training data and validation/test records that raise on field access.
+- **When:** Set up transport pretraining with train stride two.
+- **Expect:** Four coarse train windows, no other dataset, and declared native 128-by-128 validation/test descriptions.
+- **Why:** Recording evaluation settings must not make held-out data part of transport pretraining.
+
+### SS02e — test_different_role_strides_do_not_hide_source_coordinate_mismatch
+
+This test aims to verify that role-specific views still require the same original physical grid.
+
+Method: `SpatialRoleDataTests.test_different_role_strides_do_not_hide_source_coordinate_mismatch`.
+
+- **Given:** Train and validation fields differ at a source x coordinate omitted by the coarse train stride.
+- **When:** Set up both role datasets with different spatial strides.
+- **Expect:** ValueError reports different grid coordinates before fitting.
+- **Why:** Allowing different view resolutions must not allow unrelated source domains or grids.
+
+### SS02f — test_different_source_resolutions_are_not_treated_as_role_views
+
+This test aims to verify that TrajectoryData rejects independently sized source grids in one preparation.
+
+Method: `SpatialRoleDataTests.test_different_source_resolutions_are_not_treated_as_role_views`.
+
+- **Given:** A canonical 128-by-128 training record and a 64-by-64 validation record.
+- **When:** Set up declared train/validation views.
+- **Expect:** ValueError reports different source grids.
+- **Why:** Spatial stride defines views of a common source geometry, not independent simulations at arbitrary resolutions.
+
+### SS02g — test_spatial_views_preserve_saved_role_memberships
+
+This test aims to verify that spatial views preserve the original saved record and group membership.
+
+Method: `SpatialRoleDataTests.test_spatial_views_preserve_saved_role_memberships`.
+
+- **Given:** Train record a/group-a, validation b/group-b and test c/group-c with differing role strides.
+- **When:** Inspect the data summary and selected sample identities.
+- **Expect:** Memberships remain unchanged and only a and b contribute fitting/validation samples.
+- **Why:** Changing grid resolution must never reshuffle trajectories or admit a related held-out view into training.
+
+### SS02h — test_coarser_validation_grid_is_rejected_before_pretraining
+
+This test aims to verify that TrajectoryData rejects a validation view smaller than the model's reference grid before training.
+
+Method: `SpatialRoleDataTests.test_coarser_validation_grid_is_rejected_before_pretraining`.
+
+- **Given:** A 64-by-64 reference model, validation stride four on a 128-by-128 source, and unreadable held-out fields.
+- **When:** Set up only the training windows for transport pretraining.
+- **Expect:** ValueError identifies the val view (32,32) as coarser than the reference, without accessing held-out fields.
+- **Why:** An unsupported later validation grid must fail before any optimizer updates occur.
+
+### SS02i — test_coarser_test_grid_is_rejected_before_pretraining
+
+This test aims to verify that TrajectoryData rejects an unsupported test grid even though test data is never used for fitting.
+
+Method: `SpatialRoleDataTests.test_coarser_test_grid_is_rejected_before_pretraining`.
+
+- **Given:** A 64-by-64 reference model, test stride four on a 128-by-128 source, and unreadable held-out fields.
+- **When:** Set up only the training windows for transport pretraining.
+- **Expect:** ValueError identifies the test view (32,32) as coarser than the reference, without accessing held-out fields.
+- **Why:** Completing training must not leave a configured evaluation grid that the saved model cannot accept.

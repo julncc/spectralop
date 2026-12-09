@@ -115,11 +115,32 @@ def _generation_settings(values):
     return generate
 
 
+def _spatial_stride_settings(values):
+    """Require an explicit positive sampling stride for every scientific role."""
+    strides = _settings(values, ("train", "val", "test"), {}, "data.spatial_stride")
+    for role, stride in strides.items():
+        _check_integer(stride, f"data.spatial_stride.{role}")
+    return strides
+
+
+def _check_spatial_divisibility(size, strides):
+    """Keep each role's periodic grid evenly spaced over the source domain."""
+    _check_integer(size, "source grid size")
+    for role, stride in strides.items():
+        if size % stride:
+            raise ValueError(
+                f"data.spatial_stride.{role}={stride} must divide source grid size {size}"
+            )
+
+
 def _data_settings(values, base, output_dir):
     """Resolve an optional import source and the saved fold/pairing selection."""
     data = _settings(
         values, ("fold", "field"),
-        {"path": output_dir, "history": 10, "generate": None}, "data",
+        {
+            "path": output_dir, "history": 10, "generate": None,
+            "spatial_stride": {"train": 1, "val": 1, "test": 1},
+        }, "data",
     )
     data["path"] = _path(data["path"], base, "data.path")
     _check_integer(data["fold"], "data.fold", minimum=0)
@@ -127,6 +148,11 @@ def _data_settings(values, base, output_dir):
     if not isinstance(data["field"], str) or not data["field"].strip():
         raise ValueError("data.field must be a nonblank string")
     data["generate"] = _generation_settings(data["generate"])
+    data["spatial_stride"] = _spatial_stride_settings(data["spatial_stride"])
+    if data["generate"] is not None:
+        parameters = data["generate"]["source"]["parameters"]
+        if "N" in parameters:
+            _check_spatial_divisibility(parameters["N"], data["spatial_stride"])
     return data
 
 
@@ -348,6 +374,11 @@ def load_experiment_config(path):
     training.horizon; checkpoint_steps defaults to True. Validation independently
     selects training.validation_mode, defaulting to one_step. Rollout validation
     requires training.validation_horizon. Transport pretraining remains one-step.
+    data.spatial_stride defaults to one for train, val and test. When supplied,
+    the mapping must name all three roles with positive integer strides. Each
+    stride samples both spatial axes without averaging; it must divide the
+    generated grid size when that size is explicitly declared. Saved array
+    dimensions are checked when the data is loaded.
     Generation, model construction and hardware discovery occur later.
     """
     path = Path(path).resolve()

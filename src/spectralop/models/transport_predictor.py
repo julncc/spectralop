@@ -27,7 +27,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from ..utils import _check_integer
+from ..utils import _check_integer, _check_resolution
 from .backbone import build_operator
 from ..layers.transport import _check_field, _require_finite
 
@@ -189,7 +189,12 @@ class StreamFunctionPredictor(nn.Module):
     are (8,8), depth is 3 and n_streams is 2. Counts are positive Python ints;
     hidden_channels is at least two.
 
-    sigma follows smooth_periodic and is copied at construction. scale initializes
+    sigma follows smooth_periodic and is copied at construction. If reference_size
+    is supplied, explicit pixel widths refer to that grid and scale independently
+    by runtime_height/reference_height and runtime_width/reference_width. Accept
+    the reference grid or finer even grids with even reference axes. Without
+    reference_size, explicit sigma retains its pixel width on each input grid.
+    None always chooses (H/64,W/64) on the runtime grid. scale initializes
     one learned scalar shared by all streams; it may be any finite float32 real.
     Initialize the final stream projection's weight and bias to zero. Initial
     velocities are zero, so later exponentiation starts at identity. The final
@@ -216,6 +221,7 @@ class StreamFunctionPredictor(nn.Module):
         n_streams: int = 2,
         sigma: float | tuple[float, float] | list[float] | None = None,
         scale: float = 20.0,
+        reference_size: tuple[int, int] | list[int] | None = None,
     ):
         super().__init__()
         _check_integer(in_channels, "in_channels")
@@ -223,6 +229,17 @@ class StreamFunctionPredictor(nn.Module):
         self.in_channels = in_channels
         self.n_streams = n_streams
         self.sigma = _sigma_pair(sigma)
+        if reference_size is not None:
+            if not isinstance(reference_size, (tuple, list)):
+                raise TypeError("reference_size must be a tuple or list of two integers")
+            if len(reference_size) != 2:
+                raise ValueError("reference_size must contain two integers")
+            for index, length in enumerate(reference_size):
+                _check_integer(length, f"reference_size[{index}]", minimum=2)
+            reference_size = tuple(reference_size)
+            if reference_size[0] % 2:
+                raise ValueError("reference_size height must be even")
+        self.reference_size = reference_size
         scale = _finite_real(scale, "scale")
         if abs(scale) > torch.finfo(torch.float32).max:
             raise ValueError("scale must be finite in float32")
@@ -244,6 +261,7 @@ class StreamFunctionPredictor(nn.Module):
             "n_modes": tuple(n_modes),
             "n_layers": n_layers,
             "n_streams": n_streams,
+            "reference_size": reference_size,
         }
 
     def get_extra_state(self):
@@ -257,6 +275,23 @@ class StreamFunctionPredictor(nn.Module):
                 "predictor checkpoint configuration, sigma and version must match"
             )
 
+    def sigma_at(self, size):
+        """Return resolved (y,x) Gaussian widths in pixels on a supported grid."""
+        if not isinstance(size, (tuple, list)) or len(size) != 2:
+            raise ValueError("size must contain two spatial integers")
+        for index, length in enumerate(size):
+            _check_integer(length, f"size[{index}]", minimum=2)
+        if self.reference_size is not None:
+            _check_resolution(size, self.reference_size)
+        if self.sigma is None:
+            return tuple(length / 64 for length in size)
+        if self.reference_size is None or tuple(size) == self.reference_size:
+            return self.sigma
+        return tuple(
+            width * (actual / reference)
+            for width, actual, reference in zip(self.sigma, size, self.reference_size)
+        )
+
     def forward(self, x):
         """Predict finite velocities without modifying or transporting x."""
         _check_field(x, "x", channels=self.in_channels)
@@ -264,7 +299,8 @@ class StreamFunctionPredictor(nn.Module):
             raise TypeError("predictor input and parameters must have float32 dtype")
         if x.device != self.scale.device:
             raise ValueError("predictor input and parameters must share a device")
+        sigma = self.sigma_at(x.shape[-2:])
         coordinates = periodic_coordinates(x)
         streams = self.operator(torch.cat((x, coordinates), dim=1))
-        streams = smooth_periodic(streams, sigma=self.sigma) * self.scale
+        streams = smooth_periodic(streams, sigma=sigma) * self.scale
         return stream_velocity(streams)

@@ -28,9 +28,10 @@ from .callbacks import (
     RunMetadata, _execution_info, _package_versions, training_callbacks,
 )
 from .configuration import (
-    _check_rollout_length, _data_settings, _experiment_settings, _generation_settings, _loader_settings,
+    _check_rollout_length, _check_spatial_divisibility, _data_settings,
+    _experiment_settings, _generation_settings, _loader_settings,
     _model_settings, _pretraining_settings, _settings, _stopping_settings,
-    _trainer_settings, _training_settings,
+    _spatial_stride_settings, _trainer_settings, _training_settings,
 )
 from .devices import trainer_options
 from .module import OperatorModule
@@ -61,12 +62,17 @@ def _resolve_run(values, base):
 
 def _case_settings(values):
     """Validate names used as directory components and declared field channels."""
-    case = _settings(values, ("name", "problem", "channels", "parameters"), {}, "case")
+    case = _settings(
+        values, ("name", "problem", "channels", "parameters"),
+        {"spatial_stride": None}, "case",
+    )
     if not isinstance(case["name"], str) or not re.fullmatch(r"[a-z][a-z0-9_]*", case["name"]):
         raise ValueError("case.name must start with a lowercase letter and use letters, digits or _")
     _check_integer(case["channels"], "case.channels")
     if not isinstance(case["parameters"], dict):
         raise TypeError("case.parameters must be a JSON object")
+    if "spatial_stride" in values:
+        case["spatial_stride"] = _spatial_stride_settings(case["spatial_stride"])
     return case
 
 
@@ -79,7 +85,8 @@ def _benchmark_settings(values):
     )
     data = _settings(
         config["data"], ("n_records", "generation_seed", "parameters", "split"),
-        {"workers": 1}, "benchmark.data",
+        {"workers": 1, "spatial_stride": {"train": 1, "val": 1, "test": 1}},
+        "benchmark.data",
     )
     parameters = data["parameters"]
     if not isinstance(parameters, dict) or not {"N", "T", "dt"} <= parameters.keys():
@@ -87,6 +94,8 @@ def _benchmark_settings(values):
     for key in ("N", "T"):
         _check_integer(parameters[key], f"data.parameters.{key}")
     _finite_number(parameters["dt"], "data.parameters.dt", positive=True)
+    data["spatial_stride"] = _spatial_stride_settings(data["spatial_stride"])
+    _check_spatial_divisibility(parameters["N"], data["spatial_stride"])
     histories = config["histories"]
     if not isinstance(histories, list) or not histories:
         raise ValueError("histories must be a nonempty list")
@@ -137,9 +146,9 @@ def _benchmark_fold_count(generate):
 
 
 def _case_runs(config, case, base):
-    """Expand one case without changing shared generation or split settings."""
+    """Resolve a case's source grid and role sampling, retaining shared time and split settings."""
     data = config["data"]
-    overlap = data["parameters"].keys() & case["parameters"].keys()
+    overlap = (data["parameters"].keys() & case["parameters"].keys()) - {"N"}
     if overlap:
         raise ValueError(f"case parameters must not override common parameters: {sorted(overlap)}")
     root = base / config["output_dir"] / case["name"]
@@ -148,10 +157,13 @@ def _case_runs(config, case, base):
         "n_records": data["n_records"], "generation_seed": data["generation_seed"],
         "parameters": {**data["parameters"], **case["parameters"]},
     }
+    strides = data["spatial_stride"] if case["spatial_stride"] is None else case["spatial_stride"]
+    _check_spatial_divisibility(source["parameters"]["N"], strides)
     generate = _generation_settings({
         "source": source, "split": data["split"], "workers": data["workers"],
     })
     folds = range(_benchmark_fold_count(generate))
+    training_size = source["parameters"]["N"] // strides["train"]
     runs = []
     for name, parameters in config["models"].items():
         for history, fold in product(config["histories"], folds):
@@ -166,11 +178,11 @@ def _case_runs(config, case, base):
             run["output_dir"] = str(root / "runs" / run_name)
             run["data"] = {
                 "path": str(root), "fold": fold, "field": "state", "history": history,
-                "generate": generate,
+                "generate": generate, "spatial_stride": strides,
             }
             run["model"] = {"name": name, "parameters": _model_parameters(
                 name, parameters, channels=case["channels"], history=history,
-                size=data["parameters"]["N"],
+                size=training_size,
             )}
             runs.append(_resolve_run(run, base))
     return runs
@@ -188,13 +200,18 @@ def _indexed_case(config, case_index):
 def expand_benchmark(path, *, cases=None, case_index=None):
     """Return resolved per-run configurations without I/O beyond reading JSON.
 
-    Common numerical parameters apply to every case. A case cannot override
-    them. Declared channels determine model shapes and are checked against the
+    Common numerical parameters apply to every case. A case may explicitly
+    override N and its complete spatial_stride mapping when its source needs a
+    denser grid. Other common numerical parameters cannot be overridden.
+    Declared channels determine model shapes and are checked against the
     actual saved fields before fitting. All models reuse each case's source and
     split seeds. One-step mode creates T-H windows per trajectory; rollout mode
     creates one training sequence per trajectory with the configured horizon.
     Validation independently selects one-step windows or initial-history
     rollouts. Transport pretraining retains training-only one-step windows.
+    Each role samples its configured spatial stride from the same canonical
+    generated grid. Fixed model sizes describe the training grid N/train_stride;
+    validation and test retain their own role grids without changing the source.
     case_index selects one case by its zero-based position in the JSON cases list.
     """
     path = Path(path).resolve()

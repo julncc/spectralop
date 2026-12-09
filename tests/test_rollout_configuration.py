@@ -174,16 +174,16 @@ class RolloutConfigurationTests(unittest.TestCase):
         """This test aims to verify that benchmark expansion rejects an impossible rollout before generation.
 
         Test ID: RLC02c
-        Given: The 100-frame example with history ten and requested horizon 91.
+        Given: The 50-frame example with history ten and requested horizon 41.
         When: Expand the benchmark without executing simulations.
-        Expect: ValueError identifying the need for at least 101 frames.
+        Expect: ValueError identifying the need for at least 51 frames.
         Why: Dry-run validation must catch a costly campaign's impossible temporal request.
         """
         config = json.loads(EXAMPLE.read_text())
-        config["training"]["horizon"] = 91
+        config["training"]["horizon"] = 41
         path = self.root / "impossible.json"
         path.write_text(json.dumps(config))
-        with self.assertRaisesRegex(ValueError, "at least 101 frames"):
+        with self.assertRaisesRegex(ValueError, "at least 51 frames"):
             expand_benchmark(path)
 
 
@@ -212,12 +212,12 @@ class PreparedCampaignFoldTests(unittest.TestCase):
         cls.records, cls.plan = load_prepared(cls.runs[0]["data"]["path"])
 
     def test_prepared_campaign_has_exact_role_counts_in_every_fold(self):
-        """This test aims to verify that the campaign saves 32/16/16 whole-trajectory roles in all four folds.
+        """This test aims to verify that the campaign saves 512/256/256 whole-trajectory roles in all four folds.
 
         Test ID: RLC02b
-        Given: The example's 64-record group K-fold configuration, reduced to one small diffusion case.
+        Given: The example's 1,024-record group K-fold configuration, reduced to one small diffusion case.
         When: Prepare its actual Datum arrays and reload every saved fold.
-        Expect: Four folds, each with 32 training, 16 validation and 16 test groups.
+        Expect: Four folds, each with 512 training, 256 validation and 256 test groups.
         Why: Every fit needs the declared population sizes, not only the fit using fold zero.
         """
         self.assertEqual(len(self.plan.folds), 4)
@@ -225,13 +225,13 @@ class PreparedCampaignFoldTests(unittest.TestCase):
             with self.subTest(fold=fold.index):
                 counts = [len({ref.group_id for ref in getattr(fold, role)})
                           for role in ("train", "val", "test")]
-                self.assertEqual(counts, [32, 16, 16])
+                self.assertEqual(counts, [512, 256, 256])
 
     def test_prepared_campaign_roles_are_disjoint_in_every_fold(self):
         """This test aims to verify that each saved campaign fold separates scientific groups between roles.
 
         Test ID: RLC02d
-        Given: Four saved folds over the campaign's 64 trajectories.
+        Given: Four saved folds over the campaign's 1,024 trajectories.
         When: Compare training, validation and test group sets within each fold.
         Expect: Every pair of role sets has an empty intersection.
         Why: Frames from a training trajectory must never enter that fit's validation or test set.
@@ -248,7 +248,7 @@ class PreparedCampaignFoldTests(unittest.TestCase):
         Test ID: RLC02e
         Given: The prepared four-fold campaign and its complete scientific catalog.
         When: Collect test group memberships across all saved folds.
-        Expect: Each of the 64 catalog group IDs occurs exactly once.
+        Expect: Each of the 1,024 catalog group IDs occurs exactly once.
         Why: Repeating a fixed holdout would leave most trajectories without an out-of-training forecast.
         """
         tested = [ref.group_id for fold in self.plan.folds for ref in fold.test]
@@ -260,7 +260,7 @@ class PreparedCampaignFoldTests(unittest.TestCase):
         Test ID: RLC02f
         Given: The prepared four-fold campaign and its complete scientific catalog.
         When: Collect validation group memberships across all saved folds.
-        Expect: Each of the 64 catalog group IDs occurs exactly once.
+        Expect: Each of the 1,024 catalog group IDs occurs exactly once.
         Why: Cyclic validation should not silently reuse the same checkpoint-selection trajectories in every fold.
         """
         validated = [ref.group_id for fold in self.plan.folds for ref in fold.val]

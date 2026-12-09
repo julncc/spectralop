@@ -1,6 +1,6 @@
 # Correctness tests
 
-The suite has 1,382 test methods across 52 files. Each describes one observable behavior with a
+The suite has 1,470 test methods across 56 files. Each describes one observable behavior with a
 concrete Given / When / Expect / Why rationale. Parameter tables vary inputs
 for the same rule. Spectral tolerances reflect float32 FFT roundoff; transport
 tolerances account for interpolation arithmetic in the tested dtype. Native
@@ -9,6 +9,10 @@ environment.
 
 | File | Methods | What it establishes |
 | --- | ---: | --- |
+| `test_resolution_transfer.py` | 27 | Signed-mode transfer, strict reference Nyquist cutoff, shared basis and parameter identity, checkpoint replay, fine-grid models and physical smoothing widths |
+| `test_spatial_sampling.py` | 21 | Exact sampled pixels and coordinates, preserved identities and times, source-grid checks, train-only pretraining and separate role descriptions |
+| `test_spatial_configuration.py` | 28 | Explicit role strides, divisibility, 1,024 total trajectories, 50 frames, reference model sizes, all problem samplers and ridge source-grid exceptions |
+| `test_resolution_workflow.py` | 12 | Real four-family coarse-training/fine-validation fits, independent saved score replay, native test forecasts, sampled inspection references, geometry checks and architecture artifacts |
 | `test_architecture_metadata.py` | 31 | Resolved modules and defaults, applied activations, U/IU sharing, Fourier support, shear schedules, normalization, transport settings, parameter counts and reporting without model/RNG mutation |
 | `test_architecture_artifacts.py` | 11 | Real standalone, benchmark and pretraining reports, JSON/checkpoint equality, stage trainability and portable prediction replay |
 | `test_linear_lifting.py` | 9 | Analytical affine outputs and gradients, pointwise Conv2d equivalence, shared family/predictor lifting, U/IU preservation and incompatible old-checkpoint rejection |
@@ -31,9 +35,9 @@ environment.
 | `test_rollout_objective.py` | 38 | Predicted-frame feedback, temporal loss sums, analytical recurrent gradients, future-target isolation, transport components, checkpoint recomputation and real-model gradient parity |
 | `test_rollout_training.py` | 25 | Explicit Lightning dispatch, horizon guards, summed/per-step metrics, analytical optimizer updates, four model families, one-step validation and exact checkpoint resume |
 | `test_rollout_validation.py` | 25 | Independent validation mode/horizon, analytical recursive means, predicted-only feedback, no gradient graph, transport terms, finite means despite overflowing sums, ranking reversal and saved-protocol guards |
-| `test_rollout_validation_data.py` | 25 | Independent configuration, early frame-budget checks, exact 32/16/16 campaign roles and frames 10–39 at times 0.10–0.39, initial validation history, fixed origins, group separation, unselected test fields and role-specific metadata |
+| `test_rollout_validation_data.py` | 25 | Independent configuration, early frame-budget checks, exact 512/256/256 campaign roles and frames 10–39 at times 0.10–0.39, initial validation history, fixed origins, group separation, unselected test fields and role-specific metadata |
 | `test_rollout_validation_run.py` | 15 | Real FNO/LFNO fits, independently recomputed saved rollout scores, train-only pretraining, held-out field isolation, checkpoint/early-stop/plateau consumers and two-rank validation aggregation |
-| `test_rollout_configuration.py` | 17 | Strict rollout settings, portable replay, relative-L2 JSON/plots, four disjoint 32/16/16 campaign folds, once-per-role rotation, published fold selection and early horizon guards |
+| `test_rollout_configuration.py` | 17 | Strict rollout settings, portable replay, relative-L2 JSON/plots, four disjoint 512/256/256 campaign folds, once-per-role rotation, published fold selection and early horizon guards |
 | `test_rollout_run.py` | 20 | Role-specific datasets and provenance, real standalone/shared fits, train-only one-step pretraining, validation-based checkpoint selection, saved metrics and two distributed launch paths |
 | `test_transport_configuration.py` | 21 | Model-specific JSON defaults, explicit overrides, invalid settings, shared benchmark ownership, portable replay and real saved LSNO/LFNO objectives |
 | `test_transport_model.py` | 13 | Shared transport-only computation, core bypass and state preservation, history input, gradients and explicit mapping/input contracts |
@@ -64,6 +68,10 @@ environment.
 
 | Test family | Methods | Scope |
 | --- | ---: | --- |
+| RST01–RST03 | 27 | Analytical reference modes, high-mode suppression, immutable bank state, supported grids, all-family forward/backward and smoothing-reference checkpoints |
+| SS01–SS02 | 21 | Point sampling, source geometry, record/group isolation, time/coordinate ownership, independent role shapes and early rejection of unsupported held-out grids |
+| SRC01–SRC03 | 28 | Complete stride mappings, exact divisibility, canonical versus model grids, ridge overrides and all-case sampler compatibility |
+| RW01–RW03 | 12 | Four-family real fits, independently replayed validation and test scores, native plot grids, canonical geometry, architecture reports and two-rank SNO transfer |
 | PI01 | 18 | Smallest-record/earliest-window selection, single-sample reads, preserved time/channel order, metadata ownership, channel labels/scales, analytical feedback, test isolation and checkpoint loading |
 | PI02 | 9 | Real wave and benchmark artifacts, role-specific horizons, numerical/reference comparisons, held-out guards, nonzero-rank no-op and refusal to complete after rendering failure |
 | PI03 | 1 | One rank-zero prediction writer and readable artifacts after a real two-process CPU fit |
@@ -82,7 +90,7 @@ environment.
 | BN01 | 11 | Inherited no-normalization defaults, selector guards, both-choice native parameters/forward/gradients, spatial instance-normalization formula and absence of affine/running state |
 | BN02 | 13 | Standalone/nested replay, changed or missing normalization rejection, native imports and explicit owned configuration |
 | N01 | 11 | Public FNO construction, computation, state and guarded input contract |
-| N02 | 12 | Public SNO model construction, native predictions and gradients, state, RNG and fixed-grid contract |
+| N02 | 12 | Public SNO model construction, native predictions and gradients, state, RNG and reference-grid contract |
 | F01 | 3 | Independent analytical Fourier answers |
 | P01 | 3 | Actual package builds and installations |
 | P02 | 2 | Public FNO builder from direct and source-rebuilt installations |
@@ -117,15 +125,15 @@ environment.
 | L01 | 9 | Network wiring, fixed output coordinates, residual mapping, additive correction and differentiable diagnostics |
 | L02 | 8 | Shared channel maps, one final bicubic sampling, noncommuting flow order, source-pixel answers, unwrapped displacement and batch independence |
 | L03 | 11 | Initial and activated learning paths, correction-only initial gradient limit, complete checkpoint replay and configuration rejection |
-| L04 | 18 | Residual indices, integration bounds, fixed-grid inputs, precision, finite predictions, ownership, RNG and diagnostic selector |
+| L04 | 18 | Residual indices, integration bounds, reference-grid inputs, precision, finite predictions, ownership, RNG and diagnostic selector |
 | A01 | 9 | LFNO native core, independent mode counts, coordinates, LSNO transport parity, predictor initialization and residual behavior |
 | A02 | 10 | Nonzero LFNO checkpoint replay, core/mode/grid/architecture compatibility and gradient paths |
-| A03 | 8 | Fourier mode declaration, ownership, fixed input resolution and rejection of shearlet settings |
+| A03 | 8 | Fourier mode declaration, ownership, rejection of coarser input resolution and rejection of shearlet settings |
 | U01 | 15 | Local branch geometry, periodic seams, odd pooling/cropping, architecture, float32 contract, gradients and standalone replay |
 | U02 | 7 | U/IU analytical updates, one spectral evaluation, shared recurrence derivative and independent versus shared parameters |
 | U03 | 10 | All-family integration, source ownership, evaluation mode, preserved transport and initialization, active gradients and checkpoint replay |
 | U04 | 7 | Checkpoint rejection of changed updates, iteration counts, steps, branch dimensions, Fourier modes and SNO grids |
-| U05 | 11 | Variant selection, explicit IU settings, numerical bounds, supported models, repeated conversion, model precision and fixed-grid limits |
+| U05 | 11 | Variant selection, explicit IU settings, numerical bounds, supported models, repeated conversion, model precision and reference-grid limits |
 | LC01 | 21 | Raw loss curves, sparse rows, exact epoch/value coordinates, CSV validation, lazy imports and headless rendering |
 | LC02 | 6 | Train-only CSV plots without fabricated validation observations, exact values and strict metric/selector checks |
 | D01 | 8 | Independent odd/even frequency arrays, asymmetric Nyquist samples, raw coverage, masked holes, candidate-ID panels and singleton axes |
@@ -148,7 +156,7 @@ environment.
 | RLT03 | 3 | Analytical actual update, trajectory-weighted epoch metrics and four-family Lightning fits |
 | RLT04 | 6 | Saved rollout settings, exact resumed state and rejection of changed or missing recipe settings |
 | RLC01 | 10 | Explicit/default configuration, invalid mode/horizon/checkpoint settings, portable replay and relative-L2 configuration/plot values |
-| RLC02 | 7 | Campaign rollout settings, four saved 32/16/16 folds, within-fold group separation, once-per-role test/validation rotation, published fold indices and pre-generation horizon bounds |
+| RLC02 | 7 | Campaign rollout settings, four saved 512/256/256 folds, within-fold group separation, once-per-role test/validation rotation, published fold indices and pre-generation horizon bounds |
 | RLR01 | 6 | Train sequence versus validation window semantics, test exclusion, held-out independence, group conflicts and cross-role field consistency |
 | RLR02 | 8 | Real update counts, role-specific provenance, exact saved identities, sum/mean CSV components, independent validation selection, pretraining and replay artifacts |
 | RLR03 | 2 | Stage-mode restoration after failure and impossible forecast rejection before generation |
@@ -253,6 +261,73 @@ Run the rollout, metric, rendering and evaluator checks from the package directo
 ```sh
 python -B -m unittest discover -s tests -p 'test_rollout*.py' -v
 python -B -m unittest discover -s tests -p test_evaluate.py -v
+```
+
+## Resolution-transfer verification — 9 December 2026
+
+The four new files contain **88 focused tests**. Their exact inputs, expected
+answers and leakage rationale are recorded in `CASES.md`.
+
+```sh
+PYTHONPATH=src:../datum/src OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  python -B -m pytest -q tests/test_resolution_transfer.py \
+  tests/test_spatial_sampling.py tests/test_spatial_configuration.py \
+  tests/test_resolution_workflow.py
+```
+
+Analytical Fourier modes check signed-frequency placement, reference Nyquist
+exclusion and suppression of higher spectral modes. Separate tests check
+parameter/buffer identity, reference checkpoint replay and physical smoothing
+widths. Data tests verify exact point-sampled values and coordinates, unchanged
+times and identities, membership checks before field access, train-only
+pretraining, and source-coordinate mismatches even at discarded points.
+
+Real small CPU fits cover FNO, SNO, LSNO and LFNO with 8×8 training views and
+16×16 validation/test views from canonical 32×32 fields. Independent recursive
+predictions reproduce selected validation losses and held-out errors. Inspection
+tests capture the numerical grids passed to plotting. A separate real two-rank
+CPU SNO run checks DDP reference-buffer handling and the globally aggregated
+fine-grid validation score. Local sockets must be permitted for that test.
+
+The campaign checks expand all 240 fits, verify 1,024 total groups and
+512/256/256 per-fold roles, inspect 50-frame budgets, and run each of the fifteen
+initial-condition samplers at its declared source grid. The two ridge sources
+remain 256×256 with strides 4/2/2; other sources use 128×128 with strides 2/1/1.
+These sampler checks do not evolve the complete campaign.
+
+A separate CPU comparison of the seven-level 64→128 SNO multiplier against the
+reference implementation measured maximum absolute differences of 1.19e-7 in
+outputs, 5.46e-12 in input gradients and 6.98e-10 in coefficient gradients.
+The reference comparison mapped retained bands explicitly; empty reference
+bands contributed zero. All eight U/IU variants also produced finite 128×128
+outputs from 64-reference constructors without replacing parameters.
+
+These checks establish implementation behavior, not forecast accuracy or solver
+convergence. Uniform data strides are point sampling without filtering; they do
+not implement cell averaging or a low-pass observation operator. Eight-GPU
+CUDA/NCCL execution, full 1,024-trajectory PDE campaigns and cross-resolution
+prediction quality remain unverified.
+
+Recorded runs used Python 3.12.16, PyTorch 2.10.0+cpu, neuraloperator 2.0.0 and
+Lightning 2.6.1, with one OpenMP/MKL thread. The broad regression run completed
+in 416.33 seconds with 1,465 passing methods and five failed assertions across
+three existing tests (four were parameterized subtests). Those assertions
+still expected combined role loading, validation metadata without a grid, or
+the previous grid error message. After updating these expectations, all
+**48 tests and 66 subtests** in the three affected files passed in 48.88 seconds.
+The final evaluation/geometry batch passed **60 tests and 57 subtests**;
+the final spatial-workflow batch, including its two-rank fit, passed
+**33 tests and 39 subtests**. All 88 new focused cases passed across their
+respective runs. No failing checks remain. An AST audit confirms 1,470 unique
+documented test methods across 56 files and a matching case catalog.
+
+```sh
+PYTHONPATH=src:../datum/src OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  python -B -m pytest -q tests
+# Focused rerun after updating the old expectations:
+PYTHONPATH=src:../datum/src OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  python -B -m pytest -q tests/test_pretraining_run.py \
+  tests/test_rollout_validation_run.py tests/test_transport_model.py
 ```
 
 ## Relative-L2 implementation verification — 9 December 2026
@@ -733,6 +808,26 @@ derivatives and native integration are tested; successful training on a PDE
 dataset remains a separate empirical question.
 
 ## Recorded verification
+
+### Generation and DataLoader worker API documentation — 2026-12-09
+
+The README now distinguishes campaign `data.workers`, standalone
+`data.generate.workers`, and per-rank `loader.num_workers`, including their
+defaults and direct Datum calls. The controls already existed; this change
+does not alter production code or the supplied worker counts.
+
+```sh
+PYTHONPATH=spectralop/src:datum/src MPLCONFIGDIR=/tmp/spectralop-review-mpl \
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+/tmp/spectralop-review-env/bin/python -B -m pytest -q \
+  spectralop/tests/test_experiment.py spectralop/tests/test_benchmark.py \
+  -o cache_dir=/tmp/spectralop-worker-api-pytest --tb=short
+```
+
+Result: **86 tests and 814 subtests passed** in 6.26 seconds. Existing checks
+cover configuration defaults, integer bounds and campaign expansion. These
+checks do not measure worker throughput or exercise a positive-worker
+DataLoader iteration; no eight-GPU performance claim follows from this run.
 
 ### Relative-L2 group K-fold campaign — 2026-12-09
 

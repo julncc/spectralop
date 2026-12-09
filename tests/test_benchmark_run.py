@@ -35,6 +35,7 @@ def tiny_benchmark(root, *, wave=False):
         validation_mode="one_step", validation_horizon=None,
     )
     config["data"].update(n_records=6, workers=1)
+    config["data"]["spatial_stride"] = {"train": 1, "val": 1, "test": 1}
     config["data"]["parameters"].update(N=8, T=6)
     config["data"]["split"] = {
         "policy": "repeated_holdout", "n_repeats": 1, "n_val_groups": 2,

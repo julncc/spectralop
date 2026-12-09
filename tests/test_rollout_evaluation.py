@@ -24,7 +24,7 @@ def recorded_fit(name="first", *, family="fno", score=0.1, history=2, **criterio
     }
     settings.update(criterion)
     settings["first_forecast_frame"] = history if settings["mode"] == "rollout" else None
-    return _Fit(Path(name), family, {}, 0, history, "state", {}, Path(name) / "best.ckpt", settings, score)
+    return _Fit(Path(name), family, {}, 0, history, "state", {}, {}, Path(name) / "best.ckpt", settings, score)
 
 
 class EvaluationCriterionTests(unittest.TestCase):

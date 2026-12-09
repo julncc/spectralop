@@ -16,9 +16,13 @@ Coordinates have period two, pixel spacings (2/W,2/H) and component order
 time. The discrete flow need not preserve area exactly or avoid folded maps.
 Bicubic sampling may overshoot. There are no losses or training stages here.
 
-The model uses a fixed grid, even height, H,W >= 2 and finite float32 BCHW
-inputs. Parameters remain float32 on the input device. CPU is verified;
-accelerators, mixed precision and cross-resolution transfer are not certified.
+The model declares a training-reference grid, even height, H,W >= 2 and finite
+float32 BCHW inputs. It also accepts finer grids when both reference and runtime
+axes are even. The periodic domain is unchanged. SNO keeps the reference basis
+statistics and bands, masking frequencies at and above reference Nyquist on
+transfer; FNO retains its declared mode counts. Explicit Gaussian pixel widths
+scale with runtime/reference resolution. Parameters remain float32 on the input
+device. CPU is verified; accelerators and mixed precision need separate checks.
 Construction consumes the current PyTorch RNG without seeding it. Forward
 draws no randomness and does not change the input. All constructor settings
 that define fixed computation are saved with ordinary PyTorch state.
@@ -30,7 +34,7 @@ from neuralop.layers.spectral_convolution import SpectralConv
 import torch
 from torch import nn
 
-from ..utils import _check_integer
+from ..utils import _check_integer, _check_resolution
 from .backbone import build_operator
 from ..layers.shearlet_bank import _resolve_shears, _validate_size
 from ..layers.sno_convolution import SNOConv2d
@@ -100,8 +104,7 @@ class _LagrangianOperator2d(nn.Module):
             raise TypeError("x must have float32 dtype")
         if x.shape[1] != self.in_channels:
             raise ValueError(f"x must have {self.in_channels} channels")
-        if tuple(x.shape[-2:]) != self.size:
-            raise ValueError(f"x spatial shape must equal size {self.size}")
+        _check_resolution(x.shape[-2:], self.size)
         _require_finite(x, "x")
 
         velocities = self.predictor(x)
@@ -215,6 +218,7 @@ def _build_lagrangian(
         n_streams=n_streams,
         sigma=sigma,
         scale=scale,
+        reference_size=size,
     )
     core = build_operator(
         in_channels=in_channels + 4,
@@ -262,7 +266,7 @@ def build_lsno(
     scale: float = 20.0,
     steps: int = 7,
 ) -> nn.Module:
-    """Build a full LSNO with explicit residual channels and a fixed SNO grid.
+    """Build a full LSNO with explicit residual channels and a reference SNO grid.
 
     residual_channels must be supplied: (2,0), for example, adds warped input
     channel 2 to output 0 and warped input channel 0 to output 1. Its length
@@ -272,6 +276,10 @@ def build_lsno(
 
     hidden_channels and n_layers set the correction core's width and depth.
     Each block owns an SNOConv2d using the complete spectrum on size=(H,W).
+    Forward also accepts finer even grids with even reference axes, preserving
+    the same periodic domain, learned coefficients and reference-bank statistics.
+    Transfer excludes both reference Nyquist lines and untrained higher modes.
+    Output resolution equals input resolution; inputs are not interpolated.
     shears selects the directional schedule; None uses (1,1,2,2,4,4) up to
     128 on both axes, otherwise (1,1,2,2,4,4,8). Empty shears gives one band.
     Both predictor and correction append four periodic sine/cosine channels,
@@ -281,8 +289,9 @@ def build_lsno(
     predictor_* settings configure the native FNO stream predictor. Mode counts
     use the full-spectrum neuralop convention; the final rFFT axis retains
     m//2+1 bins. n_streams sets the number of independently integrated flows.
-    sigma is a nonnegative Gaussian width in pixels, scalar or (y,x); None
-    chooses (H/64,W/64). A three-sigma radius must fit each axis. scale sets a
+    sigma is a nonnegative Gaussian width in reference-grid pixels, scalar or
+    (y,x), scaled by runtime/reference resolution on each axis; None chooses
+    (H/64,W/64) on the runtime grid. A three-sigma radius must fit each axis. scale sets a
     learned signed amplitude shared by streams. steps is the scaling-and-squaring
     count, a Python integer from 0 to 126, not a physical time-step count or an
     accuracy guarantee. Counts and depths are positive; widths are at least two.
@@ -360,16 +369,19 @@ def build_lfno(
     Equal hidden widths do not imply matched parameter counts or bandwidth
     between a Fourier and a shearlet correction. Lists are copied.
 
-    size=(H,W) fixes the input grid even though Fourier layers can operate on
-    other resolutions. Require finite float32 (B,in_channels,H,W), even H and
-    H,W >= 2. Output is (B,out_channels,H,W). Counts and depths are positive
+    size=(H,W) declares the training-reference grid. Forward accepts this grid
+    or finer even grids with even reference axes on the same periodic domain,
+    retaining the same Fourier weights and declared mode counts. Require finite
+    float32 (B,in_channels,H,W), even H and H,W >= 2. Output has the input spatial
+    shape and out_channels channels. Counts and depths are positive
     Python integers; hidden widths are at least two. residual_channels is a
     required ordered tuple/list of out_channels input indices in [0,in_channels),
     allowing repeats. None explicitly disables the residual. No channel packing
     or physical time meaning is inferred.
 
     n_streams is the number of stationary flows. sigma is a nonnegative Gaussian
-    width in pixels, scalar or (y,x); None gives (H/64,W/64). Its three-sigma
+    width in reference-grid pixels, scalar or (y,x), scaled by runtime/reference
+    resolution on each axis; None gives (H/64,W/64) on the runtime grid. Its three-sigma
     radius must fit each axis. scale initializes a learned shared signed
     amplitude. steps is a Python integer in [0,126], controlling scaling and
     squaring, not physical time or an accuracy guarantee. Numerical flow maps
@@ -395,7 +407,7 @@ def build_lfno(
 
     Reconstruct the same configuration before loading state_dict. Checkpoints
     record the Fourier core kind and original n_modes declaration, plus the
-    fixed grid, residuals, architecture and transport settings. They reject
+    reference grid, residuals, architecture and transport settings. They reject
     changed declarations even if rFFT weight shapes coincide. Learned scale is
     restored independently of its constructor value. State supports
     torch.load(weights_only=True); loading failures are not transactional.

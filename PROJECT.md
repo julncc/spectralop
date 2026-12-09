@@ -121,7 +121,7 @@ LFNO is the Fourier-core ablation of LSNO. Both models reuse the same transport
 predictor, map construction, field sampling, residual convention and surrounding
 core architecture. The correction core's spectral layer changes from SNO to
 native Fourier convolution. Their input/output contracts stay aligned, including
-the fixed grid. Report parameter counts and retained bandwidth explicitly,
+the reference-grid transfer policy. Report parameter counts and retained bandwidth explicitly,
 since equal hidden width does not match them automatically.
 Shared transport means shared implementation and configuration; independently
 trained models can learn different transport weights and maps.
@@ -176,13 +176,20 @@ Window normalization alone does not establish the enriched multiplier's
 correctness; analytical layer tests are required.
 
 `SNOConv2d(in_channels, out_channels, n_modes, *, size, shears=None)` uses
-the complete fixed grid. `n_modes` must equal `size`, including later writes.
+the complete training reference grid at `size`. `n_modes` must equal `size`, including later writes.
 Both FFTs use `norm="forward"`. The skip transform is identity on the same
 grid. Resizing, truncation, complex spatial data, factorization and precision
 changes are rejected. Weight initialization uses the current CPU RNG and
 standard deviation `1/(2*in_channels)`. Persistent real/imaginary basis buffers
 and configuration metadata support replay; mismatched size or shears fail on
-load. Cross-resolution transfer is outside this contract.
+load. Finer-grid evaluation preserves reference basis statistics, retained
+bands and parameters. It matches signed integer modes and zeros spectral
+output outside `abs(ky)<reference_height/2, kx<reference_width/2`, excluding
+reference Nyquist lines on transfer. Same-grid execution is unchanged.
+Transfer requires even reference/runtime axes and no coarser runtime axis.
+No input or output interpolation is performed; pointwise/residual paths operate
+on the supplied grid. Reconstruct the reference configuration for checkpoint
+loading, then supply finer-grid tensors to that same model.
 
 `build_sno` fixes this layer in the shared neuralop architecture. It takes
 channel counts, hidden width, fixed size, optional shears and layer count,
@@ -398,9 +405,10 @@ full-spectrum convention. The fixed SNO core uses its complete grid rather
 than a separate mode budget. LFNO's correction `n_modes` also follows the
 native full-spectrum convention, with `m//2+1` bins on the final real-FFT axis
 and clipping to the available grid. Its correction bandwidth is independent
-of `predictor_n_modes`. The Fourier core retains the same fixed-grid wrapper
-contract as LSNO so the spectral-layer ablation does not also change permitted
-input resolutions.
+of `predictor_n_modes`. The Fourier core retains the same reference-grid transfer
+guard as LSNO while using native Fourier mode counts. Explicit transport sigma
+is measured in reference pixels and scales by runtime/reference axis length;
+omitted sigma remains `(H/64,W/64)`. Both preserve physical smoothing width.
 
 Predictor and correction final projections both start at zero. Initially the
 sampling map is identity and the correction vanishes; a residual-enabled
@@ -419,7 +427,7 @@ dictionary containing `velocities` `(B,K,2,H,W)`, `displacement` `(B,2,H,W)`,
 `(B,out_channels,H,W)`. These tensors retain autograd; no loss, regularization
 weight or pretraining schedule is part of forward.
 
-Inputs must be finite float32 BCHW tensors on the configured fixed grid, with
+Inputs must be finite float32 BCHW tensors on the configured reference or a supported finer grid, with
 the declared input-channel count, even height and width at least two. CPU
 float32 is verified; accelerator behavior and mixed precision are not.
 Construction uses the current PyTorch RNG without setting a seed and copies
@@ -434,7 +442,7 @@ amplitude is restored as a parameter. Reconstruct the same configuration
 before loading; loading failures are not transactional.
 
 Transport maps and spatial resampling make this composition Lagrangian. SNO
-also operates independently on an unwarped fixed grid. A stream-function
+also operates independently on an unwarped grid. A stream-function
 velocity has zero discrete divergence under consistent difference formulas;
 numerical interpolation and map integration do not guarantee exact area
 preservation, invertibility or absence of map folds. Bicubic sampling can
@@ -501,7 +509,7 @@ shape, including odd rectangular grids.
 
 The branch accepts finite float32 BCHW tensors with both spatial dimensions
 at least `2**levels`. Enhanced models retain their even-height, channel and
-fixed-grid guards and additionally enforce this U-Net size bound. CPU float32
+reference-grid transfer guards and additionally enforce this U-Net size bound. CPU float32
 is verified. The periodic 2D convolution, pooling, upsampling, widths and skip
 details are explicit implementation choices, not details prescribed by the
 paper's update equations. Its published experiments concern 3D turbulence.
@@ -681,8 +689,8 @@ trajectory of T frames and history H, every start s=0,...,T-H-1 supplies
 X_s=[u_s,\ldots,u_{s+H-1}],\qquad y_s=u_{s+H}.
 \]
 
-Shuffle these observed windows each epoch. A 100-frame trajectory supplies 90
-pairs at H=10, or 2,700 unique pairs from 30 training trajectories. The predictor
+Shuffle these observed windows each epoch. A 50-frame trajectory supplies 40
+pairs at H=10, or 20,480 unique pairs from 512 training trajectories. The predictor
 reads the entire history; the benchmark's residual mapping selects only the
 latest frame for supervision. No window crosses a trajectory or role boundary.
 Validation/test supply no optimization samples, gradients, normalization fit or
@@ -896,17 +904,22 @@ diffusion; isotropic and anisotropic waves; Fourier, bent-ridge and anisotropic
 ridge advection; inviscid and viscous Burgers; sheared stripes; Navier–Stokes
 vorticity; Euler vortex patches; polygonal shocks; spiral shocks; and decaying
 turbulence. Four model families, history 10, rollout horizon 30 and four group
-K-fold splits produce 16 fits per case and 240 fits in total. Each case saves 64 float32 trajectories
-at N=256, T=100, dt=0.01 and stride=1, covering times 0.00 through 0.99.
-Four seeded partitions of 16 whole-trajectory groups define the folds. Fold i
-tests partition i, validates (i+1)%4 and trains on the other two, giving 32/16/16
+K-fold splits produce 16 fits per case and 240 fits in total. Each case saves 1,024 float32 trajectories
+at T=50, dt=0.01 and temporal stride=1, covering times 0.00 through 0.49.
+The source grid is N=128 with spatial strides train2/val1/test1, except the two
+ridge recipes, which require N=256 and explicitly use train4/val2/test2.
+All cases therefore train at 64×64 and validate/test at 128×128. Point sampling
+occurs after whole-trajectory role selection and also strides coordinates.
+It is not a separate low-resolution PDE solve or an antialias filter.
+Four seeded partitions of 256 whole-trajectory groups define the folds. Fold i
+tests partition i, validates (i+1)%4 and trains on the other two, giving 512/256/256
 train/validation/test trajectories per fold. Each trajectory is tested once,
 validated once and trained on twice across the campaign. All frames stay within
-their trajectory's role for each fit. Joint training uses 32 sequence samples; validation has
-16 initial-history sequences with horizon 30. Test evaluation defaults explicitly
+their trajectory's role for each fit. Joint training uses 512 sequence samples; validation has
+256 initial-history sequences with horizon 30. Test evaluation defaults explicitly
 to first forecast frame 10 and horizon 30, independently of discovered fits or
 saved validation settings. All three stages target frames 10–39. Optional
-transport pretraining has 2,880 train windows.
+transport pretraining has 20,480 train windows, all at 64×64.
 The task and alignment losses explicitly use relative L2, including transport
 pretraining. Velocity regularization retains its squared-velocity reduction.
 
@@ -917,10 +930,10 @@ other fits have completed. An origin before a model's required history or an
 interval extending beyond any scored or illustrated trajectory is rejected
 before model inference. Each metric row records the actual saved physical time,
 and summaries and comparison metadata retain the origin and horizon. At dt=0.01,
-targets span times 0.10–0.39. The 100-frame simulation budget and all observed
-training windows used by transport pretraining remain unchanged.
+targets span times 0.10–0.39. Fifty frames are saved; transport pretraining uses
+all forty history-ten next-frame windows per training trajectory.
 
-Each case root under `runs/all-problems-rollout-kfold/` owns `data/`,
+Each case root under `runs/all-problems-rollout-kfold-64-to-128/` owns `data/`,
 `preparation.json`, `split.csv` and `folds.csv`. Its 16 fits live under
 `runs/<model>-history-<H>-fold-<i>` with independent settings, checkpoints, CSV metrics,
 loss plots and completion summaries. Scientific arrays are shared within a
@@ -937,10 +950,10 @@ unstarted workers may be launched explicitly, or a new root chosen. The supplied
 root separates this campaign from earlier holdout runs; saved holdout settings
 and memberships are never rewritten to match a new split policy.
 
-With eight ranks, the 32 joint-training sequences give one global batch and one
-optimizer update per epoch at accumulation one. Validation divides into two
-trajectories per rank without padding. The shared loader size gives transport
-pretraining 90 optimizer updates per epoch. These different update counts must
+With eight ranks, the 512 joint-training sequences give sixteen global batches and
+optimizer updates per epoch at accumulation one. Validation divides into 32
+trajectories per rank in eight batches without padding. The shared loader size gives transport
+pretraining 640 optimizer updates per epoch. These different update counts must
 be considered when comparing epoch budgets. Sequential predicted feedback and
 checkpoint recomputation mean fewer updates do not imply lower wall time; GPU
 memory, throughput and learning performance require direct measurement.
@@ -965,18 +978,26 @@ LSNO/LFNO additionally use fifty transport-only epochs on training windows,
 with the same history and learning rate, predictor-only Adam and zero decay.
 FNO/SNO skip this stage. Pretraining uses no validation selection or early stop.
 
-History ten initializes a 30-frame forecast on each of sixteen validation trajectories.
-With eight ranks, each rank receives two trajectories without sampler padding.
+History ten initializes a 30-frame forecast on each of 256 validation trajectories.
+With eight ranks, each rank receives 32 trajectories without sampler padding.
 A single-node coordinator can select one case with
 `--case-index "$SLURM_ARRAY_TASK_ID"`. All tasks share the configured
 `output_dir`, with separate case directories immediately below it.
 The first two indices select turbulence and Fourier Navier–Stokes, followed
 by Euler vortex patches, the four Burgers cases and sheared stripes.
 To distribute a single fit across nodes, use `--prepare-only` followed by an
-external `--worker` launch with matching node and device counts. The full N=256 campaign,
+external `--worker` launch with matching node and device counts. The full 64-to-128 campaign,
 GPU execution and physical multi-node launches remain unverified. Raw fields
-alone require approximately 26.56 GiB, with additional artifacts and eager
+alone require approximately 71.875 GiB, with additional artifacts and eager
 per-rank memory use.
+
+Saved data metadata distinguishes source geometry from each role's sampled
+description and stride. Model dimensions are checked against the training
+view; validation and test retain their own grid. Architecture reports and
+inspection manifests record these grids. Evaluation loads the original
+reference-grid checkpoint and evaluates directly on the configured test view.
+Validation-score ranking requires equal validation grids, objectives and
+forecast intervals; comparison figures require a common test sampling policy.
 
 The benchmark runs the case/model/history matrix over every group K-fold
 partition and also supports single-holdout campaigns. Automatic resume or completed-run skipping,

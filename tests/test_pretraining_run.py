@@ -234,12 +234,13 @@ class PretrainingRunTests(unittest.TestCase):
         Test ID: PR01i
         Given: A two-stage run whose pair-construction calls are recorded.
         When: Inspect the role sets produced by pretraining and joint setup.
-        Expect: The first setup has only train, and the second has train and val, with no test dataset.
+        Expect: Pretraining requests train alone; joint setup requests train then val separately, with no test dataset.
         Why: Both stage boundaries and final held-out exclusion must remain explicit in the data pipeline.
         """
         for family, run in self.runs.items():
             with self.subTest(family=family):
-                self.assertEqual([set(roles) for roles in run["selected_roles"]], [{"train"}, {"train", "val"}])
+                self.assertEqual([set(roles) for roles in run["selected_roles"]],
+                                 [{"train"}, {"train"}, {"val"}])
 
     def test_completed_staged_run_cannot_be_overwritten(self):
         """This test aims to verify that run_training refuses a new launch into a completed two-stage experiment.

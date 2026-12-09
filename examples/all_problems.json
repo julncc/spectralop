@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "output_dir": "../runs/all-problems-rollout-kfold",
+  "output_dir": "../runs/all-problems-rollout-kfold-64-to-128",
   "seed": 17,
   "data": {
-    "n_records": 64,
+    "n_records": 1024,
     "generation_seed": 31,
     "parameters": {
-      "N": 256,
-      "T": 100,
+      "N": 128,
+      "T": 50,
       "dt": 0.01,
       "stride": 1,
       "dtype": "float32"
@@ -17,7 +17,12 @@
       "n_splits": 4,
       "seed": 43
     },
-    "workers": 4
+    "workers": 4,
+    "spatial_stride": {
+      "train": 2,
+      "val": 1,
+      "test": 1
+    }
   },
   "histories": [
     10
@@ -278,7 +283,13 @@
       "name": "advection_bent_ridge",
       "problem": "linear_advection",
       "channels": 1,
+      "spatial_stride": {
+        "train": 4,
+        "val": 2,
+        "test": 2
+      },
       "parameters": {
+        "N": 256,
         "sampler": "bent_ridge",
         "cx": 1.0,
         "cy": 0.7
@@ -288,7 +299,13 @@
       "name": "advection_anisotropic_ridge",
       "problem": "linear_advection",
       "channels": 1,
+      "spatial_stride": {
+        "train": 4,
+        "val": 2,
+        "test": 2
+      },
       "parameters": {
+        "N": 256,
         "sampler": "anisotropic_ridge",
         "cx": 1.0,
         "cy": -0.5

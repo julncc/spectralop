@@ -41,7 +41,8 @@ class RolloutDataWiringTests(unittest.TestCase):
         self.a, self.b, self.c = [scientific_record(name) for name in ("a", "b", "c")]
         self.records = [self.a, self.b, self.c]
         self.fold = FoldMembership(0, (self.a.ref,), (self.b.ref,), (self.c.ref,))
-        self.data = {"field": "state", "history": 2}
+        self.data = {"field": "state", "history": 2,
+                     "spatial_stride": {"train": 1, "val": 1, "test": 1}}
         self.training = {
             "mode": "rollout", "horizon": 2,
             "validation_mode": "one_step", "validation_horizon": None,

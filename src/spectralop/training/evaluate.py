@@ -28,7 +28,9 @@ from .module import OperatorModule
 from .rollout import autoregressive_rollout, frame_metrics
 from .runner import _build_model
 from .trajectory_data import _fold_memberships, _preparation_checksum, _select_fold
-from .trajectory_pairs import _check_description, _field_description, _time_step, _trajectory_field
+from .trajectory_pairs import (
+    _check_description, _field_description, _spatial_description, _time_step, _trajectory_field,
+)
 
 
 _METRICS = ("l2", "relative_l2", "mae", "ssim")
@@ -45,12 +47,14 @@ class _Fit:
     history: int
     field: str
     description: dict
+    source_description: dict
     checkpoint: Path
     validation_criterion: dict
     validation_loss: float
+    spatial_stride: int = 1
 
 
-def _validation_criterion(training, history):
+def _validation_criterion(training, history, description, spatial_stride):
     """Describe the saved score used to select checkpoints and rank fits."""
     mode = training["validation_mode"]
     return {
@@ -62,6 +66,8 @@ def _validation_criterion(training, history):
         "alignment_weight": training["alignment_weight"],
         "velocity_weight": training["velocity_weight"],
         "temporal_reduction": "mean",
+        "spatial_shape": description["shape"][-2:],
+        "spatial_stride": spatial_stride,
     }
 
 
@@ -102,9 +108,16 @@ def _read_fit(path, case, plan, checksum):
     family = model["name"]
     if model.get("unet"):
         family = f"{model['unet']['variant']}-{family}"
+    descriptions = saved["data"]["field_descriptions"]
+    strides = data["spatial_stride"]
+    if saved["data"]["spatial_stride"] != strides:
+        raise ValueError(f"{path}: saved spatial sampling differs from the configuration")
+    criterion = _validation_criterion(
+        config["training"], data["history"], descriptions["val"], strides["val"],
+    )
     return _Fit(path, family, model, fold.index, data["history"], data["field"],
-                saved["data"]["field_description"], checkpoint,
-                _validation_criterion(config["training"], data["history"]), loss)
+                descriptions["test"], saved["data"]["source_field_description"],
+                checkpoint, criterion, loss, strides["test"])
 
 
 def _select_winners(fits, case):
@@ -116,7 +129,7 @@ def _select_winners(fits, case):
             raise ValueError(
                 f"{case}: validation criteria for {fit.family} differ between "
                 f"{winner.path.name} and {fit.path.name}; mode, origin, horizon, loss "
-                "and transport coefficients must match"
+                "transport coefficients and validation grid must match"
             )
     return winners
 
@@ -159,7 +172,9 @@ def _checked_forecast_field(fit, record, start, horizon):
             f"{record.record_id}: first_forecast_frame {start} plus horizon {horizon} "
             f"exceeds {len(field.values)} trajectory frames"
         )
-    description = _field_description(field, fit.history, _time_step(field, record.record_id))
+    source = _field_description(field, fit.history, _time_step(field, record.record_id))
+    _check_description(source, fit.source_description, record.record_id)
+    description = _spatial_description(source, fit.spatial_stride)
     _check_description(description, fit.description, record.record_id)
     return field
 
@@ -167,7 +182,7 @@ def _checked_forecast_field(fit, record, start, horizon):
 def _forecast(fit, model, record, start, horizon, writer, *, device, keep):
     """Write every forecast metric and retain fields only for illustrated trajectories."""
     field = _checked_forecast_field(fit, record, start, horizon)
-    values = field.values
+    values = field.values[..., ::fit.spatial_stride, ::fit.spatial_stride]
     reference = values[start:start + horizon]
     # One physical intensity range per channel, shared by every frame/model on this record.
     ranges = np.max(values, axis=(0, 2, 3)).astype(np.float64) - np.min(values, axis=(0, 2, 3))
@@ -189,7 +204,7 @@ def _forecast(fit, model, record, start, horizon, writer, *, device, keep):
     return metrics, predictions
 
 
-def _figures(directory, record, field_name, predictions, start, steps, title, fps):
+def _figures(directory, record, field_name, predictions, start, steps, title, fps, spatial_stride=1):
     field = record.fields[field_name]
     count = len(next(iter(predictions.values())))
     if steps is None:
@@ -202,7 +217,8 @@ def _figures(directory, record, field_name, predictions, start, steps, title, fp
         unit = field.channel_units[channel] if field.channel_units else field.unit
         label = f"{name} ({unit})" if unit else name
         plot_rollouts(
-            directory / f"channel-{channel}", field.values[start:start + count, channel],
+            directory / f"channel-{channel}",
+            field.values[start:start + count, channel, ::spatial_stride, ::spatial_stride],
             {key: value[:, channel] for key, value in predictions.items()},
             steps=[lead - 1 for lead in leads], frame_numbers=range(start, start + count),
             title=title, channel_label=label, fps=fps,
@@ -227,11 +243,13 @@ def _evaluate_fit(directory, fit, test, catalog, start, horizon, steps, fps, dev
                 label = f"{fit.family.upper()}  H={fit.history}"
                 number = record.provenance.get("record_index", record.record_id)
                 _figures(directory, record, fit.field, {label: prediction}, start, steps,
-                         f"{record.source_id.replace('_', ' ')} · fold {fit.fold} · held-out trajectory {number}", fps)
+                         f"{record.source_id.replace('_', ' ')} · fold {fit.fold} · held-out trajectory {number}",
+                         fps, fit.spatial_stride)
     result = {"run": fit.path.name, "model": fit.family, "history": fit.history, "fold": fit.fold,
               "best_validation_loss": fit.validation_loss, "test_records": len(test),
               "first_forecast_frame": start, "forecast_horizon": horizon,
-              "forecast_frames": len(metrics), "illustrated_record": exemplar}
+              "forecast_frames": len(metrics), "illustrated_record": exemplar,
+              "spatial_shape": fit.description["shape"][-2:], "spatial_stride": fit.spatial_stride}
     result.update({f"validation_{name}": value for name, value in fit.validation_criterion.items()})
     for key, values in zip(_METRICS, zip(*metrics)):
         valid = [value for value in values if value is not None]
@@ -258,6 +276,8 @@ def _evaluate_case(case, paths, destination, device, start, horizon, steps, fps)
         return False
     if len({fit.field for fit in fits}) != 1:
         raise ValueError(f"{case}: comparison requires the same scientific field")
+    if len({fit.spatial_stride for fit in fits}) != 1:
+        raise ValueError(f"{case}: comparison requires the same test spatial_stride")
     catalog = {record.record_id: record for record in records}
     folds = plan.folds
     winners = _select_winners(fits, case)
@@ -301,10 +321,12 @@ def _evaluate_case(case, paths, destination, device, start, horizon, steps, fps)
         role = (f"held-out trajectory {number}" if identity["kind"] == "saved_test"
                 else f"independent trajectory {number} · seed {identity['generation_seed']}")
         _figures(general, comparison, fits[0].field, predictions, start, steps,
-                 f"{source['source_id'].replace('_', ' ')} · {role}", fps)
+                 f"{source['source_id'].replace('_', ' ')} · {role}", fps, fits[0].spatial_stride)
         write_json(general / "selection.json", {
             "criterion": "minimum best_validation_loss per model family, ties by run directory name",
             "first_forecast_frame": start, "forecast_horizon": horizon,
+            "spatial_shape": fits[0].description["shape"][-2:],
+            "spatial_stride": fits[0].spatial_stride,
             "reference": identity, "models": selection,
             "unfinished_runs": sorted(path.name for path in set(paths) - {fit.path for fit in fits}),
         })

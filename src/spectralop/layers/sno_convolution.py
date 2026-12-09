@@ -1,4 +1,4 @@
-"""SNO spectral channel mixing on a fixed periodic grid.
+"""SNO spectral channel mixing with a fixed training-reference frequency basis.
 
 On the full unshifted rFFT grid of a periodic unit domain, use the fixed basis
 Q_m = (P_m, P_m*delta_log_radius, P_m*delta_angle, i*P_m*direction),
@@ -9,15 +9,22 @@ input-to-output channel matrices per band:
     y_o = irfft2(sum_i K_io * rfft2(x_i), s=(height, width)).
 
 Both transforms use norm="forward". The first spatial frequency is ky and the
-last is kx. No spectral cropping, bias, scale gates or coordinate warp is used.
+last is kx. The reference grid uses every sampled frequency. On a finer even
+grid, retain only |ky|<reference_height/2 and kx<reference_width/2, setting the
+remaining spectral output to zero. Integer frequencies have the same physical
+meaning on the same periodic domain. Reference Nyquist lines are excluded on
+transfer because their real-grid aliasing differs on a finer grid. Basis
+statistics, retained bands and learned weights remain those of the reference
+grid. No bias, scale gates or coordinate warp is used.
 The basis need not satisfy conjugate symmetry on the zero/Nyquist columns.
 irfft2 applies the real projection there: K_eff(ky) equals the average of
 K(ky) and conjugate(K(-ky)); imaginary values at self-paired bins disappear.
 This behavior is part of the layer, not a claim of individual real filters.
 
-The layer supports rectangular, odd and even fixed grids. CPU float32 is
-verified; other devices need separate validation. Grid resizing and changing
-the mode budget require a separately specified basis-transfer rule.
+The reference grid may be rectangular, odd or even. Transfer requires even
+reference and runtime axes, with neither runtime axis coarser than its reference.
+The output always has the input's spatial shape; no input interpolation occurs.
+CPU float32 is verified; other devices need separate validation.
 """
 
 import math
@@ -26,10 +33,31 @@ from neuralop.layers.base_spectral_conv import BaseSpectralConv
 import torch
 from torch import nn
 
-from ..utils import _check_integer
+from ..utils import _check_integer, _check_resolution
 from .shearlet_bank import _resolve_shears, _validate_size, build_shearlet_bank
 
 __all__ = ["SNOConv2d"]
+
+
+def _multiply_reference_modes(spectrum, multiplier, reference_size):
+    """Mix shared signed modes and leave untrained finer-grid frequencies zero."""
+    height, width = reference_size
+    output = spectrum.new_zeros(
+        spectrum.shape[0], multiplier.shape[1], *spectrum.shape[-2:]
+    )
+    columns = width // 2
+    rows = height // 2
+    output[:, :, :rows, :columns] = torch.einsum(
+        "bihw,iohw->bohw", spectrum[:, :, :rows, :columns],
+        multiplier[:, :, :rows, :columns],
+    )
+    negative_rows = rows - 1
+    if negative_rows:
+        output[:, :, -negative_rows:, :columns] = torch.einsum(
+            "bihw,iohw->bohw", spectrum[:, :, -negative_rows:, :columns],
+            multiplier[:, :, -negative_rows:, :columns],
+        )
+    return output
 
 
 def _check_backend_options(
@@ -45,7 +73,7 @@ def _check_backend_options(
     complex_data,
     bias,
 ):
-    """Accept only neuralop's dense, real, full-precision fixed-grid profile."""
+    """Accept dense real layers whose output resolution equals their input."""
     if resolution_scaling_factor is not None:
         raise ValueError(
             "resolution_scaling_factor must be None; resizing is unsupported"
@@ -75,9 +103,9 @@ def _check_backend_options(
 
 
 class SNOConv2d(BaseSpectralConv):
-    """Learn a full-grid SNO multiplier with independent channel dimensions.
+    """Learn an SNO multiplier relative to one training grid.
 
-    ``size=(height, width)`` fixes the spatial grid. ``shears`` specifies the
+    ``size=(height, width)`` fixes the reference grid. ``shears`` specifies the
     positive shear count at each directional radial level; an empty tuple uses
     one full-band window. Omission uses (1,1,2,2,4,4) up to size 128 on both axes,
     and (1,1,2,2,4,4,8) otherwise. Exactly empty windows are pruned before their
@@ -85,9 +113,12 @@ class SNOConv2d(BaseSpectralConv):
     as ``weight[bands, 4, in_channels, out_channels]``.
 
     ``n_modes`` must equal size in full-spectrum counts. Its writable property
-    accepts that same pair only; it does not silently crop the bank. Forward
-    accepts a nonempty float32 BCHW tensor on the layer's device and an optional
-    output_shape equal to size. The skip transform preserves the supplied tensor
+    accepts that same pair only; it does not silently change learned bands. Forward
+    accepts a nonempty float32 BCHW tensor on the layer's device, either on size
+    or on a finer even grid with even reference axes. On transfer, keep signed
+    modes strictly below each reference Nyquist frequency and retain the
+    reference basis statistics. Coarser grids are rejected. An optional
+    output_shape must equal the input shape. The skip transform preserves its tensor
     and allows any positive channel count, since neuralop projects skip channels
     before calling it.
 
@@ -99,14 +130,15 @@ class SNOConv2d(BaseSpectralConv):
     Real and imaginary basis components are persistent float32 buffers. Keeping
     them separate prevents a real dtype conversion from discarding imaginary
     data. Use float32 parameters and move the entire module together. State
-    dictionaries include the size and shear schedule; loading a different
+    dictionaries include the reference size and shear schedule; loading a different
     configuration raises even when parameter shapes happen to agree. Load only
     compatible checkpoints; a failed load is not transactional.
 
-    The explicit backend options accept only the dense fixed-grid profile.
+    The explicit backend options accept only the dense reference-grid profile.
     With factorization=None, both neuralop implementation labels denote the
     same dense contraction; rank=1 and empty decomposition settings are the
-    required compatibility values. Other precisions and resizing are rejected.
+    required compatibility values. Other precisions and output resizing are rejected.
+    Evaluation on a finer grid neither replaces weights nor changes buffers.
     """
 
     def __init__(
@@ -167,7 +199,7 @@ class SNOConv2d(BaseSpectralConv):
 
     @property
     def n_modes(self):
-        """Return the immutable full-spectrum grid counts."""
+        """Return the immutable full-spectrum reference-grid counts."""
         return self.size
 
     @n_modes.setter
@@ -199,17 +231,16 @@ class SNOConv2d(BaseSpectralConv):
             raise ValueError("x dimensions must be nonempty")
         if x.dtype != torch.float32:
             raise TypeError("x must have float32 dtype")
-        if tuple(x.shape[-2:]) != self.size:
-            raise ValueError(f"x spatial shape must equal size {self.size}")
+        _check_resolution(x.shape[-2:], self.size)
         if output_shape is not None:
             requested = _validate_size(output_shape, label="output_shape")
-            if requested != self.size:
+            if requested != tuple(x.shape[-2:]):
                 raise ValueError(
-                    "output_shape must equal size; resizing is unsupported"
+                    "output_shape must equal the input spatial size; resizing is unsupported"
                 )
 
     def transform(self, x, output_shape=None):
-        """Return the same tensor for a skip connection on the fixed grid."""
+        """Return the same tensor for a skip connection on the runtime grid."""
         self._check_input(x, output_shape)
         return x
 
@@ -230,7 +261,10 @@ class SNOConv2d(BaseSpectralConv):
         real = torch.einsum("mkhw,mkio->iohw", self.basis_real, self.weight)
         imaginary = torch.einsum("mkhw,mkio->iohw", self.basis_imag, self.weight)
         spectrum = torch.fft.rfft2(x, norm="forward")
-        mixed = torch.einsum(
-            "bihw,iohw->bohw", spectrum, torch.complex(real, imaginary)
-        )
-        return torch.fft.irfft2(mixed, s=self.size, norm="forward")
+        multiplier = torch.complex(real, imaginary)
+        size = tuple(x.shape[-2:])
+        if size == self.size:
+            mixed = torch.einsum("bihw,iohw->bohw", spectrum, multiplier)
+        else:
+            mixed = _multiply_reference_modes(spectrum, multiplier, self.size)
+        return torch.fft.irfft2(mixed, s=size, norm="forward")

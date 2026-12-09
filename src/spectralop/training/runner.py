@@ -160,8 +160,10 @@ def _save_prediction_plots(output, trainer, checkpoint):
             model, history, len(reference), device=trainer.strategy.root_device,
         )))
         info["channels"] = _plot_prediction_channels(
-            output, role, reference, prediction, info, data.summary["field_description"],
+            output, role, reference, prediction, info, data.summary["field_descriptions"][role],
         )
+        info["spatial_shape"] = list(reference.shape[-2:])
+        info["spatial_stride"] = data.summary["spatial_stride"][role]
         manifest[role] = info
     return manifest
 
@@ -186,6 +188,8 @@ def _save_result(output, trainer, checkpoint, loss, pretraining):
             "horizon": settings.validation_horizon,
             "metric": "val_loss",
             "temporal_reduction": "mean",
+            "spatial_shape": trainer.datamodule.summary["field_descriptions"]["val"]["shape"][-2:],
+            "spatial_stride": trainer.datamodule.summary["spatial_stride"]["val"],
         },
         "best_checkpoint": str(Path(checkpoint.best_model_path).relative_to(output)),
         "last_checkpoint": str(Path(checkpoint.last_model_path).relative_to(output)),

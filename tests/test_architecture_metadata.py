@@ -516,7 +516,12 @@ class ArchitectureCallbackTests(unittest.TestCase):
         self.module = SimpleNamespace(model=small_model())
         self.trainer = SimpleNamespace(
             is_global_zero=True,
-            datamodule=SimpleNamespace(summary={"field_description": {"input_shape": [3, 8, 8]}}),
+            datamodule=SimpleNamespace(summary={
+                "field_description": {"input_shape": [3, 8, 8]},
+                "source_field_description": {"shape": [1, 8, 8]},
+                "field_descriptions": {role: {"shape": [1, 8, 8]} for role in ("train", "val", "test")},
+                "spatial_stride": {role: 1 for role in ("train", "val", "test")},
+            }),
         )
 
     def test_global_zero_creates_architecture_json(self):

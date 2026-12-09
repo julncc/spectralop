@@ -14,6 +14,16 @@ def _check_integer(value, name, minimum=1):
         raise ValueError(f"{name} must be at least {minimum}")
 
 
+def _check_resolution(size, reference_size):
+    """Accept the reference grid or a finer even grid for two validated pairs."""
+    if tuple(size) == tuple(reference_size):
+        return
+    if any(actual < reference for actual, reference in zip(size, reference_size)):
+        raise ValueError(f"spatial size must not be coarser than reference size {reference_size}")
+    if any(length % 2 for length in (*size, *reference_size)):
+        raise ValueError("resolution transfer requires even reference and runtime spatial sizes")
+
+
 def _finite_number(value, name, *, positive):
     """Return a finite float with an explicit positive or nonnegative bound."""
     if isinstance(value, bool) or not isinstance(value, Real):

@@ -122,9 +122,9 @@ def with_unet(
     avoids discarding learned layers silently. GELU applies on every step.
 
     unet_channels defaults to the core's hidden width; unet_levels defaults to
-    two. Both are positive Python integers. Fixed grids are checked against
-    2**unet_levels at construction; dynamic FNO grids are checked in forward.
-    Existing even-height and fixed-grid model restrictions still apply.
+    two. Both are positive Python integers. Reference grids are checked against
+    2**unet_levels at construction; runtime grids are checked in forward.
+    Existing even-height and reference-or-finer model restrictions still apply.
 
     Call before creating an optimizer: the result has independent parameters and
     a changed hidden update. Preserve train/eval mode, dtype and device; require

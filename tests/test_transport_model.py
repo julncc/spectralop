@@ -206,18 +206,18 @@ class TransportModelTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "x must have 3 channels"):
                         model.transport(values(channels))
 
-    def test_transport_rejects_a_different_spatial_grid(self):
-        """This test aims to verify that transport preserves the fixed-grid input contract.
+    def test_transport_rejects_a_coarser_spatial_grid(self):
+        """This test aims to verify that transport rejects input grids coarser than its reference.
 
         Test ID: PTM01i
         Given: Models configured for an 8 by 10 grid and an 8 by 8 input.
         When: Call transport.
-        Expect: ValueError identifies the required spatial shape.
-        Why: Pretraining must not use a different grid from the model's declared transport geometry.
+        Expect: ValueError identifies a grid coarser than the reference size.
+        Why: The supported transfer rule permits the reference or finer grids, not missing reference frequencies.
         """
         for kind in ("lsno", "lfno"):
             with self.subTest(kind=kind):
-                with self.assertRaisesRegex(ValueError, "x spatial shape"):
+                with self.assertRaisesRegex(ValueError, "coarser than reference size"):
                     build(kind).transport(values()[..., :8])
 
     def test_transport_rejects_float64_model_inputs(self):

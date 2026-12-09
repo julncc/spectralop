@@ -268,13 +268,14 @@ class RolloutValidationRunTests(unittest.TestCase):
         Test ID: RVI02d
         Given: Completed experiments with recursive validation horizon two.
         When: Read the result's validation declaration.
-        Expect: mode rollout, horizon two, metric val_loss and temporal_reduction mean.
+        Expect: mode rollout, horizon two, metric val_loss, temporal_reduction mean, an 8x8 grid and spatial stride one.
         Why: A portable result must identify its selection protocol without requiring interpretation of training settings.
         """
         for run in self.runs.values():
             self.assertEqual(run["result"]["validation"], {
                 "mode": "rollout", "horizon": 2,
                 "metric": "val_loss", "temporal_reduction": "mean",
+                "spatial_shape": [8, 8], "spatial_stride": 1,
             })
 
     def test_saved_checkpoint_retains_the_independent_validation_policy(self):

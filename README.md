@@ -12,8 +12,8 @@ velocities from periodic stream functions. LSNO composes their transport maps,
 warps the input once and predicts an SNO correction. LFNO uses the same
 composition with a native Fourier correction core. A reusable U-Net branch
 enhances all four model families, with either independent blocks or a shared
-recurrent block. The SNO layer itself operates on a fixed grid and performs no
-spatial warp.
+recurrent block. The SNO layer defines its basis at a training reference grid,
+can evaluate on finer grids, and performs no spatial warp.
 
 The package consumes PyTorch tensors. Its optional Lightning adapter trains an
 existing model with an explicit supervised loss and optimizer. A JSON experiment
@@ -161,7 +161,7 @@ defines the backend computation.
 The standalone FNO and SNO builders support nonempty **float32** tensors with
 **even height** and any positive width, including odd widths. They preserve
 spatial resolution and accept `model(x)` only. LSNO and LFNO additionally
-require both spatial axes to be at least two and use a fixed grid; their
+require both spatial axes to be at least two and declare a training reference grid; their
 optional diagnostics are described below. CPU float32 is tested; accelerator
 behavior and mixed precision need separate validation.
 
@@ -205,8 +205,9 @@ y.square().mean().backward()
 ```
 
 Every spectral block uses `SNOConv2d`; the surrounding neuralop architecture
-is the same as the FNO builder's. `size` fixes the grid, and the layer uses all
-its frequencies. No separate mode budget is exposed. `shears` gives the positive
+is the same as the FNO builder's. `size` fixes the training reference grid, and
+the layer uses all its frequencies when called at that size. Finer-grid calls
+reuse the same weights and reference statistics. No separate mode budget is exposed. `shears` gives the positive
 shear count at each directional radial level. Its default is `(1,1,2,2,4,4)`
 when both grid dimensions are at most 128, otherwise `(1,1,2,2,4,4,8)`.
 An empty tuple uses one full-band window. Input channels, output channels and
@@ -234,7 +235,7 @@ assert y.shape == (2, 5, 15, 17)
 The standalone layer supports odd, even, rectangular and singleton grids.
 Its `n_modes` argument implements the neuralop protocol: the full-spectrum
 counts must equal `size`, including on later assignment. `forward` and the
-identity skip `transform` accept an optional `output_shape` equal to `size`.
+identity skip `transform` accept an optional `output_shape` equal to the input grid.
 Truncation, resizing, complex spatial input, factorization, mixed precision and
 float64 are rejected. Keep parameters and buffers in float32; move the whole
 module together when changing devices. Only CPU execution is verified.
@@ -262,8 +263,30 @@ real dtype conversion cannot silently discard their imaginary contribution.
 Layer states record and validate the grid and shear schedule, even if different
 configurations would have equal parameter shapes. Reconstruct the same model
 configuration when loading. Model checkpoint metadata uses native neuralop's
-factory storage and requires trusted deserialization. Cross-resolution weight
-transfer is not implemented.
+factory storage and requires trusted deserialization. Reconstruct the training
+reference size when loading, then pass finer-grid inputs directly.
+
+### Evaluation at a finer resolution
+
+For SNO and LSNO, keep the bank, retained band IDs, radial/angular statistics
+and learned mixing matrices from the training grid. On a different, finer
+grid, match signed integer Fourier frequencies on the same periodic domain.
+The spectral branch keeps only `abs(ky) < reference_height/2` and
+`kx < reference_width/2`; all other spectral output bins are zero. Thus a
+64×64 reference uses `abs(ky)<32` and `0<=kx<32` when evaluated at 128×128.
+The reference Nyquist lines are excluded because their aliasing changes on
+the finer real grid. Same-grid calls retain their original full support.
+Pointwise and residual paths still operate at the input resolution.
+
+Transfer requires even reference and runtime axes, with neither runtime axis
+smaller than its reference. Same-grid odd-width and standalone odd-height
+support remains unchanged. FNO and LFNO keep their native Fourier mode counts.
+All families return predictions on the supplied grid without interpolating
+coarse predictions or replacing learned parameters. In LSNO/LFNO, explicit
+`sigma` denotes pixels at the reference grid and scales by runtime/reference
+axis length. `sigma=None` continues to use `(H/64,W/64)` runtime pixels.
+This preserves the smoothing width in domain units, not exact discrete filter
+values or a guarantee of prediction accuracy across resolutions.
 
 ## Inspect the shearlet bank
 
@@ -583,13 +606,13 @@ graphs and follow these shapes:
 | `warped` | `(B,in_channels,H,W)`: the input sampled on the composed map |
 | `correction` | `(B,out_channels,H,W)`: the SNO core output before adding the residual |
 
-The input must be finite float32 BCHW with the declared channels and fixed
-`size`, even height and width at least two. The model preserves input storage
+The input must be finite float32 BCHW with the declared channels on `size`
+or a supported finer grid, with even height and width at least two. The model preserves input storage
 and spatial resolution. The period-two coordinate convention applies to all
 maps. Numerical integration and interpolation do not guarantee exact area
 preservation, invertibility or absence of folded maps; bicubic sampling can
 overshoot input values. CPU float32 is verified. Accelerator behavior, mixed
-precision and cross-resolution transfer remain unverified or unsupported.
+precision and cross-resolution prediction accuracy remain unverified.
 
 Save and load ordinary PyTorch `state_dict` objects after reconstructing the
 same model configuration. Extra state validates the residual channels,
@@ -644,12 +667,11 @@ full-spectrum convention: `n_modes=(6,6)` declares six modes on each axis and
 retains four bins on the last real-FFT axis, subject to available grid size.
 `predictor_n_modes` independently sets the stream predictor's bandwidth.
 All other arguments and defaults match `build_lsno`, including the required
-fixed `size` and `residual_channels`, `n_layers=4` and `steps=7`.
+reference `size` and `residual_channels`, `n_layers=4` and `steps=7`.
 
 Both Lagrangian builders require finite float32 BCHW input on their declared
-grid, even height and width at least two. LFNO retains the fixed-grid contract
-for controlled comparison even though its Fourier core can represent other
-grids. Equal hidden width does not match the cores' parameter counts or
+reference grid or a supported finer grid, with even height and width at least two.
+Equal hidden width does not match the cores' parameter counts or
 retained bandwidth. Identical transport parameters produce the same maps;
 separately trained models may learn different parameters and transport.
 
@@ -761,7 +783,7 @@ stages. The source's training/evaluation mode is preserved. New convolution
 parameters use the current PyTorch RNG without reseeding it. Applying
 `with_unet` to an already enhanced model is rejected. The finite float32 input
 contract still applies, and each spatial axis must additionally be at least
-`2**unet_levels`; existing even-height and fixed-grid guards remain in force.
+`2**unet_levels`; existing even-height and reference-grid transfer guards remain in force.
 
 The standalone `UNet2d(channels, *, hidden_channels=None, levels=2)` is also
 reusable. It maps a hidden tensor to the same channel count and spatial shape:
@@ -1250,7 +1272,7 @@ configuration format for this first runner.
 | Section | Settings and meaning |
 | --- | --- |
 | Root | `version: 1`, training `seed`, new `output_dir`, and `data`, `model`, `trainer` sections are required. Training seeds are integers from 0 through 2³²−1. |
-| `data` | Required zero-based `fold` and `field`. Optional `path` selects a preparation to import and defaults to `output_dir`. Positive `history` defaults to 10 and counts input frames per next-frame sample. |
+| `data` | Required zero-based `fold` and `field`. Optional `path` selects a preparation to import and defaults to `output_dir`. Positive `history` defaults to 10 and counts input frames per next-frame sample. Optional `spatial_stride` gives explicit train/val/test point-sampling strides; omission uses one for every role. |
 | `data.generate` | Optional `source` and `split` descriptions, plus execution `workers` (default 1). Omit or use `null` when only existing data is allowed. |
 | `data.generate.source` | `provider: "datum"`, `source_id`, problem identifier, `n_records`, `generation_seed`, and numerical `parameters` such as `N`, `T`, `dt`, sampler or viscosity. |
 | `data.generate.split` | `policy: "group_kfold"` with `n_splits` and `seed`; or `"repeated_holdout"` with `n_repeats`, `n_val_groups`, `n_test_groups`, `test_policy` (`"fixed"` or `"resampled"`) and `seed`. |
@@ -1260,6 +1282,73 @@ configuration format for this first runner.
 | `loader` | `batch_size` defaults to 4 and `num_workers` to 0. Training shuffles; validation retains saved order before distributed sharding. |
 | `trainer` | Required positive `max_epochs`; `accelerator` defaults to `"cpu"` (`"gpu"` also supported), `devices` to 1, positive `num_nodes` to 1, `lightning_launcher` and `deterministic` to `false`, `accumulate_grad_batches` to 1 and nonnegative `gradient_clip_val` to 0.0. Device and launcher choices are described below. |
 | `early_stopping` | Optional object with nonnegative `patience` and `min_delta` (default 0.0), minimizing validation loss. Omit or use `null` to disable it. |
+
+### Generation and DataLoader workers
+
+Set these two CPU process counts independently:
+
+| Operation | Campaign JSON | Single-run JSON | Default and accepted values |
+| --- | --- | --- | --- |
+| Solve independent PDE trajectories before training | `data.workers` | `data.generate.workers` | Default `1`; integer `1` or greater. One runs serially; larger counts use spawned processes, capped by the number of trajectories. |
+| Fetch and assemble training/validation batches | `loader.num_workers` | `loader.num_workers` | Default `0`; integer `0` or greater. Zero loads inside the training process; a positive count creates DataLoader subprocesses for each active loader on each training rank. |
+
+For example, change these entries in a complete campaign configuration to request
+four generation workers and two DataLoader workers per GPU:
+
+```json
+"data": {
+  "workers": 4
+},
+"loader": {
+  "batch_size": 4,
+  "num_workers": 2
+}
+```
+
+This is a fragment: retain the other required entries in `data`. For a single-run
+configuration, put the generation count inside `data.generate` alongside its
+`source` and `split`; the loader section stays the same. Both Python entry points
+(`run_benchmark(config_path)` and `run_training(config_path)`) read these counts
+from their JSON configuration.
+
+With eight GPUs and `loader.num_workers: 2`, an active training or validation
+loader uses **16 loader subprocesses in total**, in addition to the eight training
+processes. The generation count is **four for the preparation**, not four per
+GPU. The campaign prepares each case once; the standalone training workflow
+prepares data on global rank zero. Existing matching data is reused without
+generation. `trainer.devices` controls GPU/rank count independently.
+
+The supplied campaign explicitly uses `data.workers: 4` and
+`loader.num_workers: 0`. Increasing loader workers does not parallelize the
+initial eager loading, checksum verification or dataset setup performed by each
+rank. It only affects batch fetching after setup and may add process and memory
+overhead for these in-memory trajectories. Worker counts do not change scientific
+identities or saved fold membership.
+
+Datum also exposes generation workers directly in Python. Given a
+`GeneratedSourceConfig` named `source`, generate in memory with:
+
+```python
+from datum.sources.generated import generate
+
+if __name__ == "__main__":
+    records = generate(source, workers=4)
+```
+
+To generate and save data and folds instead, supply an explicit split configuration
+and a new destination whose parent exists:
+
+```python
+from datum.preparation import prepare_generated
+
+if __name__ == "__main__":
+    prepare_generated(source, "experiment-data", split=split, workers=4)
+```
+
+The main guard prevents spawned processes from repeating a script's entry point.
+The benchmark CLI's `--worker` flag selects one prepared training run; it is not
+a process-count setting. Similarly, `pl.seed_everything(..., workers=True)` enables
+worker seeding and does not choose either worker count.
 
 For JSON runs, omitted transport coefficients resolve as follows, including
 when the selected model has a U/IU enhancement:
@@ -1310,8 +1399,8 @@ For each training trajectory, all observed contexts
 **train** membership supplies pairs. Validation and test have no pretraining
 loader, objective, gradients or checkpoint-selection role. Datum still verifies
 the complete preparation's saved arrays and identities when loading it.
-With the default H=10, a 100-frame trajectory supplies 90 pairs; 32 training
-trajectories supply 2,880 unique pretraining pairs before distributed padding.
+With the default H=10, a 50-frame trajectory supplies 40 pairs; 512 training
+trajectories supply 20,480 unique pretraining pairs before distributed padding.
 
 The predictor reads the entire history. `model.transport(inputs)` returns the
 warped channels selected by `residual_channels` and transport diagnostics,
@@ -1412,6 +1501,15 @@ Test records are read by Datum for integrity checks, but their fields supply
 no fitting or validation pairs. Unknown relationships or duplicates assigned
 different group IDs cannot be inferred automatically.
 
+Both `trajectory_pairs` and `trajectory_rollout` accept a scalar
+`spatial_stride=1`. It samples both spatial axes and their coordinate vectors,
+must divide both grid dimensions, and applies after membership validation.
+Call each role separately to request different resolutions. The returned
+description describes that view; each dataset also exposes its canonical
+`source_field_description`. Source geometry is checked before discarding any
+points. The runner saves these descriptions separately for train, validation
+and test, and rejects unsupported model grids before fitting.
+
 The pairing API is also usable independently of the runner:
 
 ```python
@@ -1437,7 +1535,7 @@ window start. The builder validates record identities against saved memberships
 before reading selected fields. Test pairs require an explicit role request;
 the configured training runner only requests train/validation.
 
-For trajectories with at least 100 frames, use `trajectory_rollout` from the same
+For trajectories with at least 40 frames, use `trajectory_rollout` from the same
 module to select ten input frames and thirty future targets:
 
 ```python
@@ -1716,12 +1814,26 @@ Each task writes to `<output_dir>/<case>/`, with its fits under `runs/`
 inside that case folder. Choose a fresh `output_dir` if previous fit
 configurations there used different batch-size or early-stopping settings.
 
-All cases save **64 float32 trajectories on a 256 × 256 grid**, with `T: 100`,
-`dt: 0.01` and `stride: 1`: frame times run from **0.00 through 0.99**.
-Group K-fold with `n_splits: 4` and seed 43 creates four partitions of 16
+All cases save **1,024 float32 trajectories**, with `T: 50`,
+`dt: 0.01` and temporal `stride: 1`: frame times run from **0.00 through 0.49**.
+The shared source grid is **128×128**.
+`data.spatial_stride: {"train": 2, "val": 1, "test": 1}` samples every second
+spatial point for **64×64 training**; validation and test use the saved
+**128×128** fields. Select whole-trajectory roles first, then slice each role's
+values and spatial coordinates. This is point sampling without filtering or
+averaging; it may alias frequencies above the coarse Nyquist limit. It is not
+a second PDE solve at 64×64. Time samples and scientific identities are unchanged.
+The bent-ridge and anisotropic-ridge samplers require **256×256** source grids
+to resolve their narrow features. Those cases explicitly override `parameters.N`
+to 256 and `spatial_stride` to `{"train":4,"val":2,"test":2}`. They still train
+at 64×64 and validate/test at 128×128, with the original sampling recipes intact.
+An omitted spatial policy defaults to stride one in all roles; when supplied,
+all three role keys must be explicit positive integers dividing both spatial axes.
+
+Group K-fold with `n_splits: 4` and seed 43 creates four partitions of 256
 independent trajectory groups. Fold `i` tests partition `i`, validates partition
-`(i + 1) % 4`, and trains on the other two: **32 training, 16 validation and
-16 test trajectories per fold**. All four model families use the same saved
+`(i + 1) % 4`, and trains on the other two: **512 training, 256 validation and
+256 test trajectories per fold**. All four model families use the same saved
 memberships for a given fold. Every trajectory is tested once, validated once
 and used for training twice across the four independently fitted folds.
 All frames of a trajectory stay together. Test data is excluded from fitting
@@ -1729,20 +1841,20 @@ and checkpoint selection within its fold; roles rotate between folds.
 
 | Stage | Dataset samples | Meaning of one sample |
 | --- | ---: | --- |
-| Joint training | 32 | Initial 10 frames and 30 consecutive future targets |
-| Validation | 16 | Initial 10 frames and 30 recursively predicted frames |
-| Transport pretraining, LSNO/LFNO only | 2,880 | One observed training window and its next target |
-| Test evaluation | 16 trajectories | Initial 10 frames and 30 recursively predicted frames |
+| Joint training | 512 | Initial 10 frames and 30 consecutive future targets at 64×64 |
+| Validation | 256 | Initial 10 frames and 30 recursively predicted frames at 128×128 |
+| Transport pretraining, LSNO/LFNO only | 20,480 | One observed training window and its next target at 64×64 |
+| Test evaluation | 256 trajectories | Initial 10 frames and 30 recursively predicted frames at 128×128 |
 
 The campaign trains and validates; test evaluation is a separate command.
 `dt` is the saved observation interval; `max_step`, where supplied, limits
 internal solver steps. These settings do not establish numerical convergence.
 
-Batch size four is **per GPU**. With eight GPUs, joint training has one full
-global batch of 32 trajectories and one optimizer update per epoch when
+Batch size four is **per GPU**. With eight GPUs, joint training has sixteen full
+global batches of 32 trajectories and sixteen optimizer updates per epoch when
 accumulation is one. Each GPU performs 30 successive model calls on four
-trajectories. Validation has two trajectories per rank in one local batch,
-with no sampler padding. Pretraining has 360 windows per rank and 90
+trajectories per batch. Validation has 32 trajectories per rank in eight local batches,
+with no sampler padding. Pretraining has 2,560 windows per rank and 640
 updates per epoch at the same batch size.
 
 Fewer optimizer updates do not establish faster training or equivalent learning.
@@ -1757,7 +1869,7 @@ Edit the JSON to change the experiment:
 | --- | --- |
 | `output_dir`, `seed` | Campaign root relative to the JSON file, and model/training seed 17. |
 | `data` | Shared frame/grid settings, trajectory count, generation seed 31, four group K-fold partitions with split seed 43, and four generation workers. |
-| `cases` | Case directory name, Datum problem identifier, field channel count and problem-specific parameters. Case parameters cannot override common `data.parameters`. |
+| `cases` | Case directory name, Datum problem identifier, field channel count and problem-specific parameters. Only `N` may override common `data.parameters`; an optional case `spatial_stride` specifies all three role strides. The two ridge cases use these explicit grid overrides. |
 | `histories` | Input frame counts, `[10]`. Other positive history lengths remain configurable. |
 | `models` | Builder parameters for each requested model; the example uses 16 hidden channels and four correction layers. |
 | `training` | Training and validation both use rollout with horizon 30. Activation checkpointing applies to training. Relative L2 with AdamW, initial learning rate 0.001 and weight decay 0.0001 under the explicit `"selective"` policy. Step scheduling halves the rate every 100 joint epochs. Omitted coefficients resolve to alignment 0.2 / velocity 0.001 for LSNO/LFNO, and zero for FNO/SNO. |
@@ -1785,7 +1897,11 @@ bandwidth or parameter budgets. The JSON also exposes the Lagrangian predictor
 and transport parameters.
 
 The coordinator derives model input channels as `history * C`, output channels
-as `C`, and fixed grids from `N`. It sets LSNO/LFNO residual channels to the
+as `C`, and training reference grids from `N / data.spatial_stride.train`.
+The saved source and per-role grid descriptions accompany checkpoints and
+inspection manifests. Validation-based family ranking requires matching
+validation grids as well as matching loss and forecast settings.
+It sets LSNO/LFNO residual channels to the
 newest input frame. Scalar history-ten inputs therefore use ten channels and
 residual index `[9]`. Wave trajectories contain displacement and velocity;
 history ten uses **20 input channels, 2 output channels and residual indices
@@ -1800,7 +1916,7 @@ python -m spectralop.training.benchmark examples/all_problems.json --prepare-onl
 Each case then has this layout:
 
 ```text
-runs/all-problems-rollout-kfold/<case>/
+runs/all-problems-rollout-kfold-64-to-128/<case>/
   preparation.json
   split.csv
   folds.csv
@@ -1824,7 +1940,7 @@ separate run directory for each fold. To start the published diffusion fit on
 fold zero, run the benchmark worker.
 
 ```sh
-python -m spectralop.training.benchmark runs/all-problems-rollout-kfold/diffusion_isotropic/runs/fno-history-10-fold-0/config.json --worker
+python -m spectralop.training.benchmark runs/all-problems-rollout-kfold-64-to-128/diffusion_isotropic/runs/fno-history-10-fold-0/config.json --worker
 ```
 
 These shared-data configurations belong to `training.benchmark`; use its
@@ -1840,11 +1956,11 @@ changed settings at the same path are refused. A fit that has started, whether
 completed or interrupted, is never resumed or overwritten. To continue after
 a failure, launch an unstarted published worker configuration, or select a new
 output root for a fresh campaign. There is no automatic skipping of finished fits.
-The supplied root is `runs/all-problems-rollout-kfold/`; existing holdout runs
+The supplied root is `runs/all-problems-rollout-kfold-64-to-128/`; existing holdout runs
 under another root retain their original loss and memberships. An old preparation
 cannot be reused under changed split settings by relabeling its files.
 
-The supplied 16 validation trajectories divide evenly across eight GPUs. Other
+The supplied 256 validation trajectories divide evenly across eight GPUs. Other
 configurations may require Lightning sampler padding; any repeated samples then
 contribute to the reported validation mean. Padding never changes saved roles.
 
@@ -1854,18 +1970,19 @@ example with `trainer.devices: 2` and `num_nodes: 1`:
 
 ```sh
 torchrun --standalone --nnodes=1 --nproc-per-node=2 \
-  -m spectralop.training.benchmark runs/all-problems-rollout-kfold/diffusion_isotropic/runs/fno-history-10-fold-0/config.json --worker
+  -m spectralop.training.benchmark runs/all-problems-rollout-kfold-64-to-128/diffusion_isotropic/runs/fno-history-10-fold-0/config.json --worker
 ```
 
 For a single fit distributed across multiple nodes by Slurm, launch
 `--worker` with one task per configured device and matching node/rank counts.
 A case selected with `--case-index` uses the standard benchmark coordinator.
 
-The full example needs approximately **26.56 GiB for raw trajectory fields**:
-13 scalar cases and two wave cases with two channels. Coordinates, provenance,
+The full example needs approximately **71.875 GiB for raw trajectory fields**:
+11 scalar cases and two two-channel wave cases at 128×128, plus two scalar
+ridge cases at 256×256. Coordinates, provenance,
 model state, checkpoints and plots add to this. Each training rank eagerly
 loads a case and makes train/validation trajectory copies, so RAM use also
-grows with rank count. The complete N=256 campaign has not been run, and GPU
+grows with rank count. The complete 64×64-to-128×128 campaign has not been run, and GPU
 execution or physical multi-node launches have not been verified. Inspect and
 adjust resources before launching it.
 
@@ -1923,7 +2040,7 @@ Changing the test protocol does not change the checkpoint selected by validation
 
 At `dt=0.01`, the campaign observes times 0.00–0.09 and predicts times 0.10–0.39:
 30 steps, extending 0.30 time units beyond the last observation. Simulations
-still save 100 frames through time 0.99, so a longer evaluation can be requested
+save 50 frames through time 0.49, so up to 40 forecast frames can be requested
 explicitly. Joint training and validation use these same 30 targets; optional
 transport pretraining still uses all observed windows from training trajectories.
 

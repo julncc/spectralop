@@ -4,7 +4,10 @@ Saved roles are selected before slicing. Joint training chooses all next-frame
 windows or one initial-history rollout per trajectory, without normalization.
 Validation independently chooses next-frame windows or one initial-history
 rollout per trajectory. The pairing module snapshots each selected trajectory
-once and copies windows only when accessed. Test fields supply no fitting pairs.
+view once and copies windows only when accessed. Each saved role has an explicit
+spatial stride; source coordinates must agree before different views are sampled.
+Test fields supply no fitting pairs. Metadata describes all configured views
+from the verified selected source geometry without reading unselected fields.
 Lightning's distributed sampler may repeat samples to give every rank the same
 sample count. Validation loss includes these repetitions; it is not necessarily
 the mean over unique validation samples. Padding never changes saved fold roles.
@@ -28,9 +31,11 @@ from torch.utils.data import DataLoader
 
 from datum.config import GeneratedSourceConfig
 from datum.preparation import load_prepared, prepare_generated
-from ..utils import read_json, write_json
+from ..utils import _check_resolution, read_json, write_json
 from .configuration import saved_experiment_config, split_config
-from .trajectory_pairs import _check_description, trajectory_pairs, trajectory_rollout
+from .trajectory_pairs import (
+    _check_description, _spatial_description, trajectory_pairs, trajectory_rollout,
+)
 
 __all__ = ["TrajectoryData"]
 
@@ -101,7 +106,7 @@ def _select_fold(plan, index):
 
 
 def _check_model_dimensions(parameters, description):
-    """Require model channels and any fixed grid to match the complete field."""
+    """Require model channels and any reference grid to match the training view."""
     channels, height, width = description["shape"]
     if parameters["in_channels"] != description["input_shape"][0]:
         raise ValueError(
@@ -111,6 +116,20 @@ def _check_model_dimensions(parameters, description):
         raise ValueError("model out_channels must match all channels of data.field")
     if "size" in parameters and parameters["size"] != [height, width]:
         raise ValueError("model size must match the selected field grid")
+
+
+def _check_model_grids(parameters, source_description, spatial_stride):
+    """Validate every declared role grid without accessing held-out fields."""
+    if "size" not in parameters:
+        return
+    reference = tuple(parameters["size"])
+    for role in ("train", "val", "test"):
+        description = _spatial_description(source_description, spatial_stride[role])
+        size = tuple(description["shape"][-2:])
+        try:
+            _check_resolution(size, reference)
+        except ValueError as error:
+            raise ValueError(f"{role} spatial view {size}: {error}") from error
 
 
 def _fold_memberships(fold):
@@ -142,34 +161,34 @@ def _sampling_policy(training, role):
 
 
 def _selected_datasets(records, fold, data, training, roles):
-    """Slice each selected saved role with its declared window or rollout policy."""
-    if training["mode"] == training["validation_mode"] == "one_step":
-        return trajectory_pairs(
-            records, fold, field=data["field"], history=data["history"], roles=roles,
-        )
-    datasets, description = {}, None
+    """Build role views and return their verified common source description."""
+    records = tuple(records)
+    datasets, source_description = {}, None
     for role in roles:
-        options = dict(field=data["field"], history=data["history"], roles=(role,))
+        options = dict(
+            field=data["field"], history=data["history"], roles=(role,),
+            spatial_stride=data["spatial_stride"][role],
+        )
         mode, horizon = _sampling_policy(training, role)
         if mode == "rollout":
-            selected, current = trajectory_rollout(
+            selected, _ = trajectory_rollout(
                 records, fold, horizon=horizon, **options,
             )
-            current = {key: value for key, value in current.items()
-                       if key not in ("horizon", "target_shape")}
         else:
-            selected, current = trajectory_pairs(records, fold, **options)
-        if description is not None:
-            _check_description(current, description, f"{role} role")
-        description = current
+            selected, _ = trajectory_pairs(records, fold, **options)
+        current = selected[role].source_field_description
+        if source_description is not None:
+            _check_description(current, source_description, f"{role} role")
+        source_description = current
         datasets.update(selected)
-    return datasets, description
+    return datasets, source_description
 
 
-def _sampling_summary(data, training, description, datasets):
+def _sampling_summary(data, training, source_description, datasets):
     """Name each role's sampling unit, temporal extent and unbatched tensor axes."""
     sampling = {}
     for role in datasets:
+        description = _spatial_description(source_description, data["spatial_stride"][role])
         mode, horizon = _sampling_policy(training, role)
         rollout = mode == "rollout"
         sampling[role] = {
@@ -185,8 +204,12 @@ def _sampling_summary(data, training, description, datasets):
     return sampling
 
 
-def _data_summary(root, preparation, fold, data, training, description, datasets):
+def _data_summary(root, preparation, fold, data, training, source_description, datasets):
     """Describe the preparation identity, selected tensors and authoritative roles."""
+    descriptions = {
+        role: _spatial_description(source_description, data["spatial_stride"][role])
+        for role in ("train", "val", "test")
+    }
     return {
         "preparation": preparation,
         "preparation_sha256": _preparation_checksum(root),
@@ -197,10 +220,13 @@ def _data_summary(root, preparation, fold, data, training, description, datasets
             "input_order": "time_then_channel",
         },
         "sample_counts": {role: len(dataset) for role, dataset in datasets.items()},
-        "sampling": _sampling_summary(data, training, description, datasets),
+        "sampling": _sampling_summary(data, training, source_description, datasets),
         "samples": _sample_manifest(datasets),
         "input_tensor_axes": ["batch", "channel", "x", "y"],
-        "field_description": description,
+        "field_description": descriptions["train"],
+        "field_descriptions": descriptions,
+        "source_field_description": source_description,
+        "spatial_stride": dict(data["spatial_stride"]),
         "memberships": _fold_memberships(fold),
     }
 
@@ -218,6 +244,8 @@ class TrajectoryData(pl.LightningDataModule):
     train alone with ``training_mode="one_step"``. Otherwise training_mode
     follows the configured joint mode. Validation uses its independent configured
     policy, with the initial history as its fixed origin for recursive forecasts.
+    All declared role grids must satisfy the model's resolution contract before
+    either training stage, using source metadata without held-out field access.
     Loading still verifies the complete scientific preparation.
     """
 
@@ -250,12 +278,16 @@ class TrajectoryData(pl.LightningDataModule):
         _check_generation_request(preparation, data["generate"])
         fold = _select_fold(plan, data["fold"])
         training = {**self.config["training"], "mode": self.training_mode}
-        self.datasets, description = _selected_datasets(
+        self.datasets, source_description = _selected_datasets(
             records, fold, data, training, self.roles,
         )
+        description = _spatial_description(source_description, data["spatial_stride"]["train"])
         _check_model_dimensions(self.config["model"]["parameters"], description)
+        _check_model_grids(
+            self.config["model"]["parameters"], source_description, data["spatial_stride"],
+        )
         self.summary = _data_summary(
-            root, preparation, fold, data, training, description, self.datasets,
+            root, preparation, fold, data, training, source_description, self.datasets,
         )
 
     def _loader(self, role):

@@ -98,7 +98,11 @@ def forecast_data():
         datasets={"test": ForbiddenDataset()},
         summary={
             "field": "state", "samples": {}, "sampling": {},
-            "field_description": {"channel_names": ["u"], "channel_units": None, "unit": "m"},
+            "field_descriptions": {
+                role: {"channel_names": ["u"], "channel_units": None, "unit": "m"}
+                for role in ("train", "val", "test")
+            },
+            "spatial_stride": {role: 1 for role in ("train", "val", "test")},
         },
     )
     for role, newest in (("train", 3.0), ("val", 13.0)):

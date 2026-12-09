@@ -418,17 +418,17 @@ class LayerValidationTests(TorchTests):
         with self.assertRaisesRegex(ValueError, "channel"):
             layer()(torch.zeros(1, 2, 12, 10))
 
-    def test_input_grid_must_match_the_bank(self):
-        """This test aims to verify that SNOConv2d refuses a different spatial grid.
+    def test_input_grid_must_not_be_coarser_than_the_bank(self):
+        """This test aims to verify that SNOConv2d refuses a coarser spatial grid.
 
         Test ID: C01w
-        Given: A 12 by 10 layer and inputs shaped 10 by 10 or 12 by 11.
+        Given: A 12 by 10 layer and inputs shaped 10 by 10 or 12 by 8.
         When: Evaluate the layer.
         Expect: ValueError identifies the grid or spatial size mismatch.
-        Why: Learned matrices refer to basis functions sampled on one fixed grid.
+        Why: The defined transfer extends reference frequencies to finer grids only.
         """
         convolution = layer()
-        for shape in ((1, 1, 10, 10), (1, 1, 12, 11)):
+        for shape in ((1, 1, 10, 10), (1, 1, 12, 8)):
             with self.subTest(shape=shape):
                 with self.assertRaisesRegex(ValueError, "size|grid|spatial"):
                     convolution(torch.zeros(shape))

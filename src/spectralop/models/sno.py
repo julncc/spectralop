@@ -22,11 +22,15 @@ def build_sno(
 ) -> FNO:
     """Build the shared neuralop architecture with SNO in every spectral block.
 
-    Use the complete spectrum at the supplied fixed size. No variant selector
-    or independent n_modes budget is exposed. Input is float32 BCHW on this
-    grid. The shared backbone retains its even-height restriction; the standalone
+    Use the complete spectrum at the supplied training-reference size. On finer
+    even input grids, retain the same bank statistics and coefficients at shared
+    integer modes strictly below the reference Nyquist frequencies; zero the
+    remaining spectral contribution. Both reference axes must be even for
+    transfer, and neither runtime axis may be coarser. No variant selector or
+    independent n_modes budget is exposed. Input is float32 BCHW on the same
+    periodic domain. The shared backbone retains its even-height restriction; the standalone
     SNOConv2d also supports odd heights. Output has out_channels channels
-    and the same spatial size. Channels, depth and hidden width follow the
+    and the input spatial size, without interpolation. Channels, depth and hidden width follow the
     shared builder contract, including hidden_channels >= 2.
 
     Each block has independent weights and basis storage. Lifting, projection,

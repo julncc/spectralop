@@ -274,7 +274,7 @@ class EvaluationTimeTests(unittest.TestCase):
                                    "x": np.arange(4, dtype=np.float64), "y": np.arange(4, dtype=np.float64)})
         record = Record("shifted-time", "shifted-time", "constant", {"state": field})
         fit = _Fit(Path("identity"), "identity", {}, 0, 1, "state", _field_description(field, 1, 0.25),
-                   Path("unused.ckpt"), {}, 0.0)
+                   _field_description(field, 1, 0.25), Path("unused.ckpt"), {}, 0.0)
         stream = io.StringIO()
         writer = csv.writer(stream)
         writer.writerow(_COLUMNS)

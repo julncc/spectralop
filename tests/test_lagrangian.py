@@ -729,17 +729,17 @@ class ContractTests(LagrangianTests):
         with self.assertRaisesRegex(ValueError, "even"):
             build(size=(7, 10))
 
-    def test_forward_requires_the_declared_fixed_grid(self):
-        """This test aims to verify that LSNO rejects inputs whose grid differs from its fixed shearlet bank.
+    def test_forward_rejects_coarser_than_reference_grids(self):
+        """This test aims to verify that LSNO rejects inputs coarser than its reference grid.
 
         Test ID: L04i
-        Given: A model built for 8 by 10 and inputs sized 6 by 10 or 8 by 12.
+        Given: A model built for 8 by 10 and inputs sized 6 by 10 or 8 by 8.
         When: Evaluate the model.
         Expect: ValueError identifies size or spatial shape.
-        Why: A fixed bank and its transport configuration must not be silently reused on a different grid.
+        Why: Finer-grid transfer does not define how to discard learned frequencies on a coarser grid.
         """
         model = build()
-        for shape in ((2, 3, 6, 10), (2, 3, 8, 12)):
+        for shape in ((2, 3, 6, 10), (2, 3, 8, 8)):
             with self.subTest(shape=shape):
                 with self.assertRaisesRegex(ValueError, "size|spatial|shape"):
                     model(values(shape))

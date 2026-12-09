@@ -96,7 +96,7 @@ def _skip_description(skip):
 
 
 def _spectral_description(layer, spatial_shape):
-    """Separate fixed full-grid shearlet support from clipped Fourier bins."""
+    """Describe frequency support at the observed grid and its reference grid."""
     if not isinstance(layer, (SNOConv2d, SpectralConv)):
         raise TypeError(f"architecture metadata does not support {_class_name(layer)}")
     height, width = spatial_shape
@@ -107,6 +107,9 @@ def _spectral_description(layer, spatial_shape):
         "weight_shape": list(layer.weight.shape),
     }
     if isinstance(layer, SNOConv2d):
+        transfer = tuple(spatial_shape) != layer.size
+        bins = ([layer.size[0] - 1, layer.size[1] // 2] if transfer
+                else [height, width // 2 + 1])
         description.update({
             "kind": "sno",
             "size": list(layer.size),
@@ -114,7 +117,14 @@ def _spectral_description(layer, spatial_shape):
             "retained_bands": layer.weight.shape[0],
             "basis_terms": ["P", "P * radial", "P * angular", "i * P * directed"],
             "basis_power": "P = window squared",
-            "effective_rfft_bins": [height, width // 2 + 1],
+            "effective_rfft_bins": bins,
+            "resolution_transfer": {
+                "reference_size": list(layer.size),
+                "normalization": "fixed training-grid band statistics",
+                "frequency_mapping": "same signed integer modes; zero outside reference support",
+                "transferred_cutoff": "abs(ky) < reference_height/2, kx < reference_width/2",
+                "active": transfer,
+            },
             "bias": False,
             "fft_norm": "forward",
         })
@@ -219,7 +229,7 @@ def _transport_description(model, spatial_shape, initial_scale):
     """Record fixed transport semantics without treating learned scale as a default."""
     predictor = model.predictor
     sigma = predictor.sigma
-    resolved_sigma = [axis / 64 for axis in spatial_shape] if sigma is None else list(sigma)
+    resolved_sigma = list(predictor.sigma_at(spatial_shape))
     return {
         "streams": predictor.n_streams,
         "scaling_squaring_steps": model.steps,
@@ -303,11 +313,19 @@ class ArchitectureMetadata(pl.Callback):
         self.report = None
 
     def on_fit_start(self, trainer, module):
-        shape = trainer.datamodule.summary["field_description"]["input_shape"][-2:]
+        data = trainer.datamodule.summary
+        shape = data["field_description"]["input_shape"][-2:]
         self.report = _resolved_architecture(
             module.model, shape, stage=self.stage,
             initial_scale=self.config["model"]["parameters"].get("scale"),
         )
+        self.report["data_grids"] = {
+            "source": data["source_field_description"]["shape"][-2:],
+            "roles": {role: description["shape"][-2:]
+                      for role, description in data["field_descriptions"].items()},
+            "spatial_stride": data["spatial_stride"],
+            "sampling": "point sampling from the saved source grid after role selection",
+        }
         if not trainer.is_global_zero:
             return
         output = Path(self.config["output_dir"])

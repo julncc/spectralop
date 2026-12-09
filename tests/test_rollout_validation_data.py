@@ -183,9 +183,9 @@ class RolloutValidationConfigurationTests(unittest.TestCase):
         """This test aims to verify that the campaign's validation count yields unique distributed samples.
 
         Test ID: RVD01l
-        Given: The checked-in four-fold campaign with 64 independent trajectory groups and eight sampler ranks.
+        Given: The checked-in four-fold campaign with 1024 independent trajectory groups and eight sampler ranks.
         When: Construct the seeded partition and gather each rank's deterministic validation sampler indices in every fold.
-        Expect: Each fold has sixteen indices appearing exactly once, with two samples on every rank.
+        Expect: Each fold has 256 indices appearing exactly once, with 32 samples on every rank.
         Why: Repeated validation trajectories would change the checkpoint score's sample weighting.
         """
         run = expand_benchmark(EXAMPLE)[0]
@@ -198,25 +198,28 @@ class RolloutValidationConfigurationTests(unittest.TestCase):
             with self.subTest(fold=fold.index):
                 shards = [list(DistributedSampler(fold.val, num_replicas=8, rank=rank, shuffle=False))
                           for rank in range(8)]
-                self.assertEqual([len(shard) for shard in shards], [2] * 8)
-                self.assertEqual(sorted(index for shard in shards for index in shard), list(range(16)))
+                self.assertEqual([len(shard) for shard in shards], [32] * 8)
+                self.assertEqual(sorted(index for shard in shards for index in shard), list(range(256)))
 
     def test_campaign_forecasts_frames_ten_through_thirty_nine(self):
         """This test aims to verify that the campaign slices the same thirty forecast frames for training and validation.
 
         Test ID: RVD01m
-        Given: The campaign's history ten, both horizons thirty and 100 saved frames at dt=0.01, represented on a tiny spatial grid.
+        Given: The campaign's history ten, both horizons thirty and 50 saved frames at dt=0.01, represented on a tiny spatial grid.
         When: Construct the configured training and validation sequences.
         Expect: Both samples observe frames zero through nine and target frames ten through thirty-nine, at times 0.10 through 0.39.
-        Why: The forecast budget must count thirty predicted frames after the complete history, without consuming the remaining sixty observations.
+        Why: The forecast budget must count thirty predicted frames after the complete history, without consuming the remaining ten observations.
         """
         run = expand_benchmark(EXAMPLE)[0]
         parameters = run["data"]["generate"]["source"]["parameters"]
         coordinates = {
             "time": np.arange(parameters["T"], dtype=np.float64) * parameters["dt"],
-            "x": np.array([0.0, 0.5]), "y": np.array([0.0, 0.25, 0.5]),
+            "x": np.array([0.0, 0.5]), "y": np.array([0.0, 0.25, 0.5, 0.75]),
         }
-        records = [scientific_record(name, frames=parameters["T"],
+        values = np.arange(parameters["T"] * 2 * 2 * 4, dtype=np.float64).reshape(
+            parameters["T"], 2, 2, 4,
+        )
+        records = [scientific_record(name, values=values,
                                      field_options={"coordinates": coordinates})
                    for name in ("a", "b", "c")]
         fold = FoldMembership(0, (records[0].ref,), (records[1].ref,), (records[2].ref,))
@@ -237,7 +240,8 @@ class RolloutValidationDataTests(unittest.TestCase):
         self.a, self.b, self.c = [scientific_record(name) for name in ("a", "b", "c")]
         self.records = [self.a, self.b, self.c]
         self.fold = FoldMembership(0, (self.a.ref,), (self.b.ref,), (self.c.ref,))
-        self.data = {"field": "state", "history": 2}
+        self.data = {"field": "state", "history": 2,
+                     "spatial_stride": {"train": 1, "val": 1, "test": 1}}
         self.training = {
             "mode": "one_step", "horizon": None,
             "validation_mode": "rollout", "validation_horizon": 2,

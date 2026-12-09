@@ -554,17 +554,17 @@ class FourierFactoryContractTests(LFNOTests):
         for layer in model.core.fno_blocks.convs:
             self.assertEqual(tuple(layer.n_modes), (6, 4))
 
-    def test_fourier_transport_model_retains_the_declared_fixed_grid(self):
-        """This test aims to verify that LFNO rejects a changed input resolution despite using native Fourier layers.
+    def test_fourier_transport_model_rejects_coarser_than_reference_grids(self):
+        """This test aims to verify that LFNO rejects an input coarser than its reference grid.
 
         Test ID: A03f
-        Given: A model built for 8 by 10 and inputs with shape (2,3,8,12).
+        Given: A model built for 8 by 10 and inputs with shape (2,3,8,8).
         When: Evaluate the complete model.
         Expect: ValueError identifies the spatial shape or size mismatch.
-        Why: Native FNO resolution flexibility must not silently change the fixed-grid LSNO/LFNO comparison contract.
+        Why: LFNO and LSNO share an explicit reference-or-finer resolution contract.
         """
         with self.assertRaisesRegex(ValueError, "spatial|shape|size"):
-            build()(torch.zeros(2, 3, 8, 12))
+            build()(torch.zeros(2, 3, 8, 8))
 
     def test_fourier_builder_rejects_a_shearlet_schedule(self):
         """This test aims to verify that build_lfno rejects a shearlet-specific configuration argument.

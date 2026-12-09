@@ -19,13 +19,20 @@ absolute tolerance to allow float64 coordinate-rounding error without accepting
 different physical prediction intervals. Absolute time origins and trajectory
 lengths may differ; time is not supplied as a model feature.
 
-Each selected trajectory is copied once to finite float32 storage. Overlapping
+spatial_stride samples both spatial axes at indices 0,stride,2*stride,...;
+it must divide both source dimensions. This is point sampling without filtering
+or averaging. Check the complete source geometry before sampling, including
+coordinates omitted by the stride. Time, scientific identities and saved roles
+do not change. Coarse samples can alias unresolved spatial frequencies.
+
+Each selected trajectory view is copied once to finite float32 storage. Overlapping
 windows are indexed, not materialized together. Reading a sample returns fresh
 writable tensors, without normalization, random sampling or data generation.
 Declared identities establish separation; undeclared scientific relatives cannot
 be discovered from array values.
 """
 
+from copy import deepcopy
 from dataclasses import dataclass
 
 import numpy as np
@@ -49,9 +56,11 @@ class _Trajectory:
 class _TrajectoryPairs(Dataset):
     """Index one role's trajectories without storing overlapping window copies."""
 
-    def __init__(self, trajectories, history, role):
+    def __init__(self, trajectories, history, role, source_description, spatial_stride):
         self.role = role
         self.history = history
+        self.spatial_stride = spatial_stride
+        self.source_field_description = deepcopy(source_description)
         self._trajectories = tuple(trajectories)
         self._indices = tuple(
             (record_index, start)
@@ -88,10 +97,12 @@ class _TrajectoryPairs(Dataset):
 class _TrajectoryRollout(Dataset):
     """Read one initial history and its consecutive future from each record."""
 
-    def __init__(self, trajectories, history, horizon, role):
+    def __init__(self, trajectories, history, horizon, role, source_description, spatial_stride):
         self.role = role
         self.history = history
         self.horizon = horizon
+        self.spatial_stride = spatial_stride
+        self.source_field_description = deepcopy(source_description)
         self._trajectories = tuple(trajectories)
 
     def __len__(self):
@@ -191,10 +202,31 @@ def _time_step(field, record_id):
     return step
 
 
-def _field_description(field, history, step):
-    """Describe packed inputs and their shared physical target interpretation."""
+def _check_spatial_stride(spatial_stride, shape):
+    """Require a positive integer stride dividing both spatial dimensions."""
+    _check_integer(spatial_stride, "spatial_stride")
+    if any(length % spatial_stride for length in shape):
+        raise ValueError("spatial_stride must divide both source grid dimensions")
+
+
+def _spatial_description(source_description, spatial_stride):
+    """Describe an exact point-sampled view without reading any field values."""
+    channels, height, width = source_description["shape"]
+    _check_spatial_stride(spatial_stride, (height, width))
+    description = deepcopy(source_description)
+    description["shape"] = [channels, height // spatial_stride, width // spatial_stride]
+    description["input_shape"] = [
+        source_description["input_shape"][0], height // spatial_stride, width // spatial_stride,
+    ]
+    description["x"] = source_description["x"][::spatial_stride]
+    description["y"] = source_description["y"][::spatial_stride]
+    return description
+
+
+def _field_description(field, history, step, *, spatial_stride=1):
+    """Describe packed inputs and exact physical coordinates of a spatial view."""
     channels, height, width = field.values.shape[1:]
-    return {
+    description = {
         "shape": [channels, height, width],
         "input_shape": [history * channels, height, width],
         "history": history,
@@ -206,6 +238,7 @@ def _field_description(field, history, step):
         "x": field.coordinates["x"].tolist(),
         "y": field.coordinates["y"].tolist(),
     }
+    return _spatial_description(description, spatial_stride)
 
 
 def _check_description(current, expected, record_id):
@@ -217,11 +250,14 @@ def _check_description(current, expected, record_id):
         raise ValueError(f"record {record_id!r} has a different time step")
 
 
-def _snapshot(record, field):
-    """Own one finite float32 trajectory and its original physical times."""
+def _snapshot(record, field, *, spatial_stride=1):
+    """Own a finite float32 point-sampled trajectory and its original times."""
+    _check_spatial_stride(spatial_stride, field.values.shape[-2:])
     try:
         with np.errstate(over="raise", invalid="raise"):
-            values = np.array(field.values, dtype=np.float32, copy=True)
+            values = np.array(
+                field.values[..., ::spatial_stride, ::spatial_stride], dtype=np.float32, copy=True,
+            )
     except FloatingPointError as error:
         raise ValueError(f"record {record.record_id!r} cannot be represented in float32") from error
     if not np.isfinite(values).all():
@@ -230,7 +266,7 @@ def _snapshot(record, field):
 
 
 def _role_trajectories(
-    references, catalog, field_name, history, description, *, horizon=1,
+    references, catalog, field_name, history, description, *, horizon=1, spatial_stride=1,
 ):
     """Snapshot one saved role in record order and compare its field descriptions."""
     trajectories = []
@@ -249,7 +285,7 @@ def _role_trajectories(
             description = current
         else:
             _check_description(current, description, reference.record_id)
-        trajectories.append(_snapshot(record, field))
+        trajectories.append(_snapshot(record, field, spatial_stride=spatial_stride))
     return trajectories, description
 
 
@@ -266,25 +302,32 @@ def _checked_selection(records, fold, field, history, roles):
     return catalog, fold, roles
 
 
-def trajectory_pairs(records, fold, *, field, history=10, roles=("train", "val")):
+def trajectory_pairs(records, fold, *, field, history=10, roles=("train", "val"), spatial_stride=1):
     """Return role datasets and shared metadata for every consecutive next frame.
 
     ``history`` defaults to ten input frames, so [u_(t-h), ..., u_t] uses h+1.
     Dataset order follows saved record order, then increasing input start index.
     Each dataset exposes its ``role`` and ``sample_info(index)`` for lineage.
     Test selection must be requested explicitly, for example roles=("test",).
+    spatial_stride is a positive integer dividing both source grid dimensions.
+    Values and spatial coordinates use matching point samples; no time is skipped.
+    Returned metadata describes that view. Each dataset's source_field_description
+    preserves the canonical geometry, and spatial_stride records the sampling rule.
     """
+    _check_integer(spatial_stride, "spatial_stride")
     catalog, fold, roles = _checked_selection(records, fold, field, history, roles)
     datasets, description = {}, None
     for role in roles:
         trajectories, description = _role_trajectories(
-            getattr(fold, role), catalog, field, history, description
+            getattr(fold, role), catalog, field, history, description, spatial_stride=spatial_stride,
         )
-        datasets[role] = _TrajectoryPairs(trajectories, history, role)
-    return datasets, description
+        datasets[role] = _TrajectoryPairs(trajectories, history, role, description, spatial_stride)
+    return datasets, _spatial_description(description, spatial_stride)
 
 
-def trajectory_rollout(records, fold, *, field, horizon, history=10, roles=("train",)):
+def trajectory_rollout(
+    records, fold, *, field, horizon, history=10, roles=("train",), spatial_stride=1,
+):
     """Return role datasets with one initial history and future per trajectory.
 
     history and horizon are positive Python integers counting observed input
@@ -304,19 +347,27 @@ def trajectory_rollout(records, fold, *, field, horizon, history=10, roles=("tra
     and sample_info(index) with record/group IDs and all input/target frame indices
     and physical times. The description adds horizon and target_shape to the
     shared field metadata. Returned tensors and metadata lists are owned copies.
+    spatial_stride is a positive integer dividing both source grid dimensions;
+    it point-samples values and coordinates without filtering or altering time.
+    Each dataset retains source_field_description and its spatial_stride.
     This function only slices observations; it runs no model or simulation and
     does not change the one-step training or validation loaders.
     """
     if type(horizon) is not int:
         raise TypeError("horizon must be an integer")
     _check_integer(horizon, "horizon")
+    _check_integer(spatial_stride, "spatial_stride")
     catalog, fold, roles = _checked_selection(records, fold, field, history, roles)
     datasets, description = {}, None
     for role in roles:
         trajectories, description = _role_trajectories(
             getattr(fold, role), catalog, field, history, description, horizon=horizon,
+            spatial_stride=spatial_stride,
         )
-        datasets[role] = _TrajectoryRollout(trajectories, history, horizon, role)
+        datasets[role] = _TrajectoryRollout(
+            trajectories, history, horizon, role, description, spatial_stride,
+        )
+    description = _spatial_description(description, spatial_stride)
     description = {
         **description,
         "horizon": horizon,
