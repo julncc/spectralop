@@ -61,6 +61,27 @@ def digest(parameters):
         result.update(value.detach().cpu().contiguous().numpy().tobytes())
     return result.hexdigest()
 
+def validation_reference(model, inputs, targets, alignment_weight, velocity_weight):
+    if alignment_weight > 0 or velocity_weight > 0:
+        prediction, auxiliary = model(inputs, return_aux=True)
+    else:
+        prediction = model(inputs)
+    components = dict(
+        task_loss=(prediction - targets).square().mean().item(),
+        alignment_loss=0.0,
+        velocity_penalty=0.0,
+    )
+    if alignment_weight > 0:
+        aligned = auxiliary["warped"][:, model.residual_channels]
+        components["alignment_loss"] = (aligned - targets).square().mean().item()
+    if velocity_weight > 0:
+        squared_velocities = auxiliary["velocities"].double().square()
+        components["velocity_penalty"] = squared_velocities.sum(dim=1).mean().item()
+    total = (components["task_loss"] +
+             alignment_weight * components["alignment_loss"] +
+             velocity_weight * components["velocity_penalty"])
+    return total, components
+
 class Probe(pl.Callback):
     def __init__(self, family):
         self.family = family
@@ -74,7 +95,10 @@ class Probe(pl.Callback):
     def on_train_end(self, trainer, module):
         final = dict(module.named_parameters())
         with torch.no_grad():
-            expected_validation = (module.model(inputs) - targets).square().mean().item()
+            expected_validation, expected_components = validation_reference(
+                module.model, inputs, targets,
+                module.alignment_weight, module.velocity_weight,
+            )
         complex_names = [name for name, p in final.items() if p.is_complex()]
         report = dict(
             world_size=trainer.world_size,
@@ -87,6 +111,11 @@ class Probe(pl.Callback):
             steps=sorted({state["step"].item() for state in trainer.optimizers[0].state.values()}),
             validation=trainer.callback_metrics["val_loss"].item(),
             expected_validation=expected_validation,
+            validation_components={
+                name: trainer.callback_metrics[f"val_{name}"].item()
+                for name in expected_components
+            },
+            expected_validation_components=expected_components,
         )
         (root / f"{self.family}-{trainer.global_rank}.json").write_text(json.dumps(report))
 
@@ -95,7 +124,10 @@ for family in ("fno", "sno", "lsno", "lfno", "u_fno", "iu_lsno"):
     pl.seed_everything(47, workers=True)
     # Different initial weights test DDP broadcast; the sampling seed stays common.
     torch.manual_seed(47 + int(os.environ["RANK"]))
-    module = OperatorModule(build(family), optimizer={"lr": 0.005})
+    transport_weights = {}
+    if family in ("lsno", "lfno", "iu_lsno"):
+        transport_weights = dict(alignment_weight=0.2, velocity_weight=0.001)
+    module = OperatorModule(build(family), optimizer={"lr": 0.005}, **transport_weights)
     trainer = pl.Trainer(
         accelerator="cpu", devices=2, strategy="ddp", precision="32-true",
         max_epochs=2, logger=False, enable_checkpointing=False,
@@ -239,8 +271,8 @@ class DistributedTrainingTests(unittest.TestCase):
         """This test aims to verify that val_loss weights unequal local batches across ranks.
 
         Test ID: TD01f
-        Given: Eight distinct examples, two validation shards and local batches of sizes three and one.
-        When: Compare logged val_loss with a direct mean squared error over all eight examples.
+        Given: Eight examples, local validation batches of sizes three and one, and Lagrangian penalty weights 0.2 and 0.001.
+        When: Compare logged val_loss with the direct task MSE plus weighted alignment MSE and summed stream velocity means over all examples.
         Expect: Both ranks agree with the direct calculation within 3e-6 relative and absolute tolerance.
         Why: Averaging batch means equally would overweight each rank's shorter final batch.
         """
@@ -271,6 +303,31 @@ class DistributedTrainingTests(unittest.TestCase):
         for family, ranks in self.reports.items():
             with self.subTest(family=family):
                 self.assertTrue(all(rank["finite"] for rank in ranks))
+
+    def test_distributed_validation_components_match_global_example_means(self):
+        """This test aims to verify that OperatorModule reduces raw validation components by sample count across ranks.
+
+        Test ID: TD01h
+        Given: Eight examples, two ranks with validation batches of sizes three and one, and both penalties enabled for LSNO, LFNO and IU-LSNO.
+        When: Compare logged raw components with task MSE, residual-channel alignment MSE and summed stream velocity means computed over all eight examples.
+        Expect: Both ranks match each direct component mean within 3e-6 relative and absolute tolerance, including zero disabled penalties.
+        Why: Unweighted batch averaging or logging coefficient-scaled components would misreport the global objective diagnostics.
+        """
+        import math
+
+        for family, ranks in self.reports.items():
+            for rank_index, rank in enumerate(ranks):
+                for name, expected in rank["expected_validation_components"].items():
+                    with self.subTest(family=family, rank=rank_index, component=name):
+                        self.assertTrue(
+                            math.isclose(
+                                rank["validation_components"][name],
+                                expected,
+                                rel_tol=3e-6,
+                                abs_tol=3e-6,
+                            ),
+                            rank,
+                        )
 
 
 if __name__ == "__main__":

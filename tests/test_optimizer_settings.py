@@ -20,24 +20,30 @@ class OptimizerConfigurationTests(unittest.TestCase):
         Test ID: OP01a
         Given: No optimizer settings.
         When: Resolve the configuration.
-        Expect: Exactly name='adamw', lr=0.001 and weight_decay=0.0, without a scheduler.
+        Expect: name='adamw', lr=0.001, weight_decay=0.0 and decay_policy='selective', without a scheduler.
         Why: Omitted settings must have a documented and reproducible meaning.
         """
         self.assertEqual(
-            optimizer_config(), {"name": "adamw", "lr": 1e-3, "weight_decay": 0.0}
+            optimizer_config(), {
+                "name": "adamw", "lr": 1e-3, "weight_decay": 0.0,
+                "decay_policy": "selective",
+            }
         )
 
-    def test_adam_defaults_have_no_decay_option(self):
+    def test_adam_defaults_disable_decay_with_all_parameter_policy(self):
         """This test aims to verify that optimizer_config resolves Adam without introducing weight decay.
 
         Test ID: OP01b
         Given: name='adam' and no other settings.
         When: Resolve the configuration.
-        Expect: Exactly name='adam' and lr=0.001.
-        Why: Adam and decoupled AdamW decay are distinct requested optimizers.
+        Expect: name='adam', lr=0.001, weight_decay=0.0 and decay_policy='all'.
+        Why: Omitted decay must remain zero while recording which parameters a positive value would affect.
         """
         self.assertEqual(
-            optimizer_config({"name": "adam"}), {"name": "adam", "lr": 1e-3}
+            optimizer_config({"name": "adam"}), {
+                "name": "adam", "lr": 1e-3, "weight_decay": 0.0,
+                "decay_policy": "all",
+            }
         )
 
     def test_optimizer_options_require_dictionary(self):
@@ -82,20 +88,19 @@ class OptimizerConfigurationTests(unittest.TestCase):
             ):
                 optimizer_config({"name": name})
 
-    def test_adam_rejects_weight_decay(self):
-        """This test aims to verify that optimizer_config rejects weight_decay under Adam.
+    def test_adam_accepts_weight_decay(self):
+        """This test aims to verify that optimizer_config retains explicitly requested Adam weight decay.
 
         Test ID: OP01f
         Given: name='adam' with weight_decay=0 or 0.2.
         When: Resolve the configuration.
-        Expect: ValueError requiring AdamW for the decay option.
-        Why: The same key must not switch between coupled and decoupled regularization.
+        Expect: The resolved Adam settings retain that weight_decay value.
+        Why: A coupled L2 training recipe needs its requested regularization strength preserved.
         """
         for value in (0, 0.2):
-            with self.subTest(value=value), self.assertRaisesRegex(
-                ValueError, "weight_decay"
-            ):
-                optimizer_config({"name": "adam", "weight_decay": value})
+            with self.subTest(value=value):
+                actual = optimizer_config({"name": "adam", "weight_decay": value})
+                self.assertEqual(actual["weight_decay"], value)
 
     def test_plateau_defaults_are_explicit(self):
         """This test aims to verify that optimizer_config fills the declared plateau scheduler defaults.
@@ -139,8 +144,8 @@ class OptimizerConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "period"):
             optimizer_config({"scheduler": {"name": "plateau", "period": 3}})
 
-    def test_scheduler_requires_plateau_name(self):
-        """This test aims to verify that optimizer_config requires an explicit plateau scheduler name.
+    def test_scheduler_requires_known_name(self):
+        """This test aims to verify that optimizer_config requires an explicit supported scheduler name.
 
         Test ID: OP01j
         Given: An empty scheduler dictionary or name='cosine'.

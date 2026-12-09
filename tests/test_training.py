@@ -341,6 +341,20 @@ class TrainingOwnershipAndLossTests(TrainingTestCase):
         self.assertEqual(loss.item(), 5)
         self.assertEqual(model.weight.grad.item(), 2.5)
 
+    def test_relative_l2_is_used_by_the_training_step(self):
+        """This test aims to verify that OperatorModule delegates training to the selected relative-L2 objective.
+
+        Test ID: TR02i
+        Given: Inputs [1,2,3,4], identical targets and a learned multiplier of two.
+        When: Call training_step with loss='relative_l2'.
+        Expect: Exactly 1, the norm of the error divided by the target norm.
+        Why: Exposing a standalone loss is insufficient if the training adapter uses a different objective.
+        """
+        module = OperatorModule(LearnedScale(2), loss="relative_l2")
+        with patch.object(module, "log"):
+            loss = module.training_step((self.inputs, self.inputs.clone()), 0)
+        self.assertEqual(loss.item(), 1)
+
     def test_train_and_validation_logs_request_sample_weighted_distributed_epoch_means(
         self,
     ):
@@ -349,8 +363,8 @@ class TrainingOwnershipAndLossTests(TrainingTestCase):
         Test ID: TR02g
         Given: A batch containing two examples.
         When: Run a training step and a validation step while capturing log calls.
-        Expect: train_loss and val_loss each request on_step=False, on_epoch=True,
-        sync_dist=True and batch_size=2.
+        Expect: Each stage logs total, task, alignment and velocity with on_step=False,
+        on_epoch=True, sync_dist=True and batch_size=2.
         Why: Correct distributed and final-short-batch aggregation requires an explicit example count.
         """
         module = OperatorModule(LearnedScale())
@@ -360,23 +374,28 @@ class TrainingOwnershipAndLossTests(TrainingTestCase):
             ("val", module.validation_step),
         ):
             with self.subTest(stage=stage), patch.object(module, "log") as log:
-                loss = step(batch, 0)
-                log.assert_called_once_with(
-                    f"{stage}_loss",
-                    loss,
-                    on_step=False,
-                    on_epoch=True,
-                    sync_dist=True,
-                    batch_size=2,
+                step(batch, 0)
+                self.assertEqual(log.call_count, 4)
+                self.assertEqual(
+                    {call.args[0] for call in log.call_args_list},
+                    {f"{stage}_{name}" for name in (
+                        "loss", "task_loss", "alignment_loss", "velocity_penalty",
+                    )},
                 )
+                for call in log.call_args_list:
+                    self.assertEqual(call.kwargs, {
+                        "on_step": False, "on_epoch": True,
+                        "sync_dist": True, "batch_size": 2,
+                    })
 
     def test_saved_hyperparameters_exclude_model_objects(self):
-        """This test aims to verify that OperatorModule saves only explicit loss and optimizer configuration.
+        """This test aims to verify that OperatorModule saves explicit training settings without model objects.
 
         Test ID: TR02h
         Given: An operator with loss="mae" and AdamW options lr=0.03 and weight_decay=0.2.
         When: Inspect the adapter's saved hyperparameters.
-        Expect: Loss and resolved optimizer settings are present, with no model or architecture factory.
+        Expect: Loss, resolved optimizer settings, zero transport coefficients and one-step
+        training settings are present, with no model or architecture factory.
         Why: Checkpoints should restore into an explicitly rebuilt model rather than pickle an architecture object.
         """
         module = OperatorModule(
@@ -386,7 +405,17 @@ class TrainingOwnershipAndLossTests(TrainingTestCase):
             dict(module.hparams),
             {
                 "loss": "mae",
-                "optimizer": {"name": "adamw", "lr": 0.03, "weight_decay": 0.2},
+                "optimizer": {
+                    "name": "adamw", "lr": 0.03, "weight_decay": 0.2,
+                    "decay_policy": "selective",
+                },
+                "alignment_weight": 0.0,
+                "velocity_weight": 0.0,
+                "mode": "one_step",
+                "horizon": None,
+                "checkpoint_steps": True,
+                "validation_mode": "one_step",
+                "validation_horizon": None,
             },
         )
 
@@ -650,6 +679,40 @@ class TrainingIntegrationTests(TrainingTestCase):
         self.assertLess(after, before / 10)
         self.assertTrue(torch.isfinite(module.model.weight))
 
+    def test_real_trainer_reduces_relative_l2(self):
+        """This test aims to verify that relative-L2 gradients drive learning through a real Lightning fit.
+
+        Test ID: TR04m
+        Given: Four nonzero examples of y=2*x and a learned scalar initialized at zero with learning rate 0.1.
+        When: Fit twenty full-batch CPU epochs using relative_l2.
+        Expect: The independently calculated error abs(weight/2 - 1) falls below 0.1 from its initial value 1.
+        Why: The norm and precision conversions must remain connected to automatic backward and optimizer updates.
+        """
+        inputs = torch.arange(1, 5, dtype=torch.float32).reshape(4, 1, 1, 1)
+        loader = DataLoader(TensorDataset(inputs, 2 * inputs), batch_size=4, shuffle=False)
+        module = OperatorModule(LearnedScale(0), loss="relative_l2", optimizer={"lr": 0.1})
+        self.trainer(epochs=20).fit(module, train_dataloaders=loader)
+        self.assertLess(abs(module.model.weight.item() / 2 - 1), 0.1)
+
+    def test_checkpoint_restores_relative_l2_selection(self):
+        """This test aims to verify that loading a Lightning checkpoint retains relative-L2 loss selection.
+
+        Test ID: TR04n
+        Given: A one-epoch relative_l2 fit of a scalar on nonzero targets, saved to a checkpoint.
+        When: Load that checkpoint with a fresh scalar model and evaluate its objective.
+        Expect: The restored loss name is relative_l2 and predictions twice their targets give loss 1.
+        Why: Evaluation or continued training must not silently revert the saved objective to default MSE.
+        """
+        loader = DataLoader(TensorDataset(self.inputs, self.inputs), batch_size=1)
+        module = OperatorModule(LearnedScale(2), loss="relative_l2")
+        trainer = self.trainer()
+        trainer.fit(module, train_dataloaders=loader)
+        checkpoint = self.directory / "relative.ckpt"
+        trainer.save_checkpoint(checkpoint)
+        restored = OperatorModule.load_from_checkpoint(checkpoint, model=LearnedScale())
+        self.assertEqual(restored.hparams.loss, "relative_l2")
+        self.assertEqual(restored.objective(2 * self.inputs, self.inputs).item(), 1)
+
     def test_all_operator_families_learn_during_short_cpu_fits(self):
         """This test aims to verify that the same OperatorModule trains each supported operator family.
 
@@ -758,7 +821,7 @@ class TrainingIntegrationTests(TrainingTestCase):
         """This test aims to verify that OperatorModule rejects checkpoint training settings that disagree with its configuration.
 
         Test ID: TR04h
-        Given: A version-one checkpoint configuration with a changed loss, learning rate, weight decay or a missing setting.
+        Given: A version-one checkpoint with a changed loss, optimizer setting or transport coefficient, or missing loss/optimizer settings.
         When: Invoke the checkpoint-load hook on the requested adapter.
         Expect: ValueError for every inconsistent declaration.
         Why: Resuming under a different objective or optimizer configuration must not happen silently.
@@ -772,6 +835,8 @@ class TrainingIntegrationTests(TrainingTestCase):
             changed = copy.deepcopy(original)
             changed["optimizer"][name] = value
             checkpoints.append(changed)
+        for name in ("alignment_weight", "velocity_weight"):
+            checkpoints.append(dict(original, **{name: 0.2}))
         for name in ("loss", "optimizer"):
             missing = copy.deepcopy(original)
             del missing[name]
@@ -786,7 +851,8 @@ class TrainingIntegrationTests(TrainingTestCase):
         Test ID: TR04i
         Given: An adapter using MAE, learning rate 0.03 and weight decay 0.2.
         When: Save checkpoint metadata, then change the live loss and Lightning's hyperparameter dictionary.
-        Expect: The saved version-one training configuration retains the original loss and nested optimizer values.
+        Expect: The saved version-one configuration retains the original loss, optimizer,
+        zero transport coefficients and default one-step training settings.
         Why: Lightning merges load-time overrides into hyper_parameters before the checkpoint-load hook runs.
         """
         module = OperatorModule(
@@ -801,7 +867,17 @@ class TrainingIntegrationTests(TrainingTestCase):
             {
                 "version": 1,
                 "loss": "mae",
-                "optimizer": {"name": "adamw", "lr": 0.03, "weight_decay": 0.2},
+                "optimizer": {
+                    "name": "adamw", "lr": 0.03, "weight_decay": 0.2,
+                    "decay_policy": "selective",
+                },
+                "alignment_weight": 0.0,
+                "velocity_weight": 0.0,
+                "mode": "one_step",
+                "horizon": None,
+                "checkpoint_steps": True,
+                "validation_mode": "one_step",
+                "validation_horizon": None,
             },
         )
 

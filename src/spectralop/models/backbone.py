@@ -8,6 +8,7 @@ or training loop.
 """
 
 from collections.abc import Callable
+from copy import copy
 
 from neuralop.layers.spectral_convolution import SpectralConv
 from neuralop.models import FNO
@@ -22,6 +23,33 @@ __all__ = ["build_operator"]
 
 class _Operator2d(FNO, name="spectralop_operator2d"):
     """Keep the native FNO computation inside the verified input contract."""
+
+    def get_extra_state(self):
+        """Save the base normalization choice even when it has no tensor state."""
+        return {"version": 1, "norm": self._init_kwargs["norm"]}
+
+    def set_extra_state(self, state):
+        """Reject weights saved for a different base normalization choice."""
+        if (
+            not isinstance(state, dict)
+            or type(state.get("version")) is not int
+            or state != self.get_extra_state()
+        ):
+            raise ValueError("backbone checkpoint normalization and version must match")
+
+    def load_state_dict(self, state_dict, strict=True, assign=False):
+        """Import explicit native FNO normalization metadata before strict loading."""
+        metadata = state_dict.get("_metadata")
+        if (
+            "_extra_state" not in state_dict
+            and isinstance(metadata, dict)
+            and metadata.get("_name") == "FNO"
+        ):
+            if "norm" not in metadata:
+                raise ValueError("native FNO checkpoint must declare norm")
+            state_dict = copy(state_dict)
+            state_dict["_extra_state"] = {"version": 1, "norm": metadata["norm"]}
+        return super().load_state_dict(state_dict, strict=strict, assign=assign)
 
     def state_dict(self, destination=None, prefix="", keep_vars=False):
         """Keep native standalone metadata and ordinary prefixed child state.
@@ -69,6 +97,7 @@ def build_operator(
     hidden_channels: int,
     n_modes: tuple[int, int] | list[int],
     n_layers: int = 4,
+    norm: str | None = None,
     positional_embedding: str | None = "grid",
     conv_module: Callable[..., nn.Module] = SpectralConv,
 ) -> FNO:
@@ -89,11 +118,19 @@ def build_operator(
     positional_embedding="grid" appends grid coordinates on [0,1)^2;
     None appends no coordinates, allowing explicitly supplied coordinate
     channels. in_channels always counts channels in the supplied input.
-    Use two-layer lifting and projection with hidden width 2*hidden_channels,
-    GELU, instance normalization, a linear
-    spectral skip and a soft-gated channel-MLP skip. There is no dropout,
+    Lift each spatial point with one biased affine map from the augmented input
+    channels directly to hidden_channels, without an activation. Use two-layer
+    projection with intermediate width 2*hidden_channels and GELU. Hidden blocks
+    use GELU, a linear spectral skip and a soft-gated channel-MLP skip. There is no dropout,
     padding, resolution scaling, factorization or preactivation. These choices
     specify a comparison architecture, not a parameter-matching procedure.
+
+    norm=None disables hidden normalization by default. norm="instance_norm"
+    applies native spatial instance normalization separately to each sample and
+    channel, with epsilon 1e-5, no affine parameters and no running statistics.
+    Each block normalizes its spectral output before the spectral skip addition,
+    then normalizes the channel-MLP output plus its skip. This does not fit or
+    apply a dataset scaler. Other normalization choices are rejected.
 
     conv_module is a class or callable factory, including functools.partial,
     accepting the neuralop 2.0.0 convolution-constructor arguments. It must
@@ -105,7 +142,12 @@ def build_operator(
     Return a neuralop.models.FNO subclass that validates forward inputs and
     otherwise delegates computation unchanged. It accepts model(x), without
     output resizing or extra forward keywords. Parameters, gradients and state
-    keys retain the native layout. Standalone state dictionaries retain native
+    tensor keys retain the native layout. A small extra-state dictionary records
+    the base norm choice and rejects mismatches, including through parent modules.
+    Rebuild with the same choice before loading. Explicit native FNO construction
+    metadata permits importing a matching native state; missing norm metadata is
+    rejected. Checkpoints with two-layer lifting have incompatible tensor shapes
+    and cannot be loaded into this architecture. Standalone state dictionaries retain native
     construction metadata; when nested in another module, save ordinary
     prefixed PyTorch state so the parent's strict loader can restore it.
     Native standalone load_state_dict removes its metadata key from the
@@ -125,6 +167,11 @@ def build_operator(
         raise ValueError("n_modes must contain exactly two integers")
     for index, value in enumerate(n_modes):
         _check_integer(value, f"n_modes[{index}]")
+    if norm is not None:
+        if not isinstance(norm, str):
+            raise TypeError("norm must be 'instance_norm' or None")
+        if norm != "instance_norm":
+            raise ValueError("norm must be 'instance_norm' or None")
     if positional_embedding is not None:
         if not isinstance(positional_embedding, str):
             raise TypeError("positional_embedding must be 'grid' or None")
@@ -140,11 +187,11 @@ def build_operator(
         n_modes=tuple(n_modes),
         n_layers=n_layers,
         conv_module=conv_module,
-        lifting_channel_ratio=2,
+        lifting_channel_ratio=0,
         projection_channel_ratio=2,
         positional_embedding=positional_embedding,
         non_linearity=F.gelu,
-        norm="instance_norm",
+        norm=norm,
         complex_data=False,
         use_channel_mlp=True,
         channel_mlp_dropout=0.0,

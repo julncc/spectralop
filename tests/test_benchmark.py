@@ -91,25 +91,25 @@ class BenchmarkExpansionTests(unittest.TestCase):
         """This test aims to verify that expand_benchmark produces the complete declared comparison matrix.
 
         Test ID: BM01a
-        Given: The checked-in example names fifteen cases, four models, two histories and five folds.
+        Given: The checked-in example names fifteen cases, four models, one ten-frame history and one holdout.
         When: Expand its configurations without executing a fit.
-        Expect: All 600 case/model/history/fold combinations have distinct output directories.
+        Expect: All 60 case/model/history/fold combinations have distinct output directories.
         Why: Missing or duplicate runs would make the benchmark comparison incomplete or repeated.
         """
         actual = [(
             run["data"]["generate"]["source"]["source_id"],
             run["model"]["name"], run["data"]["history"], run["data"]["fold"],
         ) for run in self.runs]
-        expected = set(itertools.product(CASE_NAMES, ("fno", "sno", "lfno", "lsno"), (1, 5), range(5)))
-        self.assertEqual(len(actual), 600)
+        expected = set(itertools.product(CASE_NAMES, ("fno", "sno", "lfno", "lsno"), (10,), range(1)))
+        self.assertEqual(len(actual), 60)
         self.assertEqual(set(actual), expected)
-        self.assertEqual(len({run["output_dir"] for run in self.runs}), 600)
+        self.assertEqual(len({run["output_dir"] for run in self.runs}), 60)
 
     def test_example_preserves_common_simulation_budget(self):
         """This test aims to verify that expand_benchmark applies the same configured generation budget to every case.
 
         Test ID: BM01b
-        Given: The checked-in example requests fifty trajectories, N=256, T=100 and dt=0.01.
+        Given: The checked-in example requests 64 trajectories, N=256, T=100 and dt=0.01.
         When: Inspect the generated source configuration for every expanded run.
         Expect: Every source retains those four exact settings.
         Why: Model comparisons must not silently use different population sizes, grids or observation schedules.
@@ -117,32 +117,33 @@ class BenchmarkExpansionTests(unittest.TestCase):
         for run in self.runs:
             source = run["data"]["generate"]["source"]
             with self.subTest(output=run["output_dir"]):
-                self.assertEqual(source["n_records"], 50)
+                self.assertEqual(source["n_records"], 64)
                 self.assertEqual(
                     {key: source["parameters"][key] for key in ("N", "T", "dt")},
                     {"N": 256, "T": 100, "dt": 0.01},
                 )
 
-    def test_example_requests_five_seeded_group_folds(self):
-        """This test aims to verify that expand_benchmark requests the same five whole-trajectory folds for each fit.
+    def test_example_requests_seeded_holdout_counts(self):
+        """This test aims to verify that expand_benchmark requests the same whole-trajectory holdout counts for each fit.
 
         Test ID: BM01c
-        Given: The checked-in benchmark uses fifty trajectories per case.
+        Given: The checked-in benchmark uses 64 trajectories per case.
         When: Inspect each expanded split declaration.
-        Expect: Every run requests group K-fold with five splits and seed 43.
+        Expect: Every run reserves 16 validation and 16 test groups with seed 43, leaving 32 training groups.
         Why: The intended evaluation population must be determined before any trajectory is sliced.
         """
         for run in self.runs:
             self.assertEqual(
                 run["data"]["generate"]["split"],
-                {"policy": "group_kfold", "n_splits": 5, "seed": 43},
+                {"policy": "repeated_holdout", "n_repeats": 1, "n_val_groups": 16,
+                 "n_test_groups": 16, "test_policy": "fixed", "seed": 43},
             )
 
     def test_models_and_histories_share_the_same_case_source_and_split(self):
         """This test aims to verify that expand_benchmark gives all comparisons within a case identical scientific requests.
 
         Test ID: BM01d
-        Given: Eight model/history combinations across five folds per checked-in case.
+        Given: Four model/history combinations on one holdout per checked-in case.
         When: Compare their generated sources and split declarations within each case.
         Expect: Every comparison uses the same source parameters, generation seed and split seed.
         Why: Changing scientific populations between models would confound the intended model comparison.
@@ -151,7 +152,7 @@ class BenchmarkExpansionTests(unittest.TestCase):
             requests = [run["data"]["generate"] for run in self.runs
                         if run["data"]["generate"]["source"]["source_id"] == name]
             with self.subTest(case=name):
-                self.assertEqual(len(requests), 40)
+                self.assertEqual(len(requests), 4)
                 self.assertTrue(all(request == requests[0] for request in requests))
                 self.assertEqual(requests[0]["source"]["generation_seed"], 31)
                 self.assertEqual(requests[0]["split"]["seed"], 43)
@@ -161,8 +162,8 @@ class BenchmarkExpansionTests(unittest.TestCase):
 
         Test ID: BM01e
         Given: Every checked-in case except the two wave cases has one scientific channel.
-        When: Inspect the derived parameters for histories one and five across all models.
-        Expect: in_channels is one or five respectively, and out_channels is always one.
+        When: Inspect the derived parameters for history ten across all models.
+        Expect: in_channels is ten, and out_channels is always one.
         Why: A scalar history must not be mistaken for simultaneous target channels.
         """
         for run in self.runs:
@@ -176,9 +177,9 @@ class BenchmarkExpansionTests(unittest.TestCase):
         """This test aims to verify that expand_benchmark derives two-channel wave inputs and targets.
 
         Test ID: BM01f
-        Given: Isotropic and anisotropic wave cases declare two state channels and histories one and five.
+        Given: Isotropic and anisotropic wave cases declare two state channels and ten-frame histories.
         When: Inspect all four model families' expanded channel parameters.
-        Expect: Inputs contain two or ten channels, while each next-frame target retains two.
+        Expect: Inputs contain twenty channels, while each next-frame target retains two.
         Why: Dropping the second wave state would change the physical prediction task.
         """
         for run in self.runs:
@@ -193,15 +194,15 @@ class BenchmarkExpansionTests(unittest.TestCase):
 
         Test ID: BM01g
         Given: Scalar and two-channel wave histories packed oldest frame first.
-        When: Inspect the derived residual_channels for histories one and five.
-        Expect: Scalar residual indices are [0] or [4]; wave residual indices are [0,1] or [8,9].
+        When: Inspect the derived residual_channels for ten-frame histories.
+        Expect: Scalar residual indices are [9]; wave residual indices are [18,19].
         Why: Transporting the oldest frame as the residual would silently change window-to-next-frame prediction.
         """
         for run in self.runs:
             if run["model"]["name"] not in ("lsno", "lfno"):
                 continue
             channels = run["model"]["parameters"]["out_channels"]
-            expected = {(1, 1): [0], (1, 5): [4], (2, 1): [0, 1], (2, 5): [8, 9]}
+            expected = {(1, 10): [9], (2, 10): [18, 19]}
             self.assertEqual(
                 run["model"]["parameters"]["residual_channels"],
                 expected[channels, run["data"]["history"]],
@@ -261,11 +262,11 @@ class BenchmarkExpansionTests(unittest.TestCase):
         Test ID: BM01k
         Given: The checked-in fifteen-case example and a filter for wave_isotropic and turbulence.
         When: Expand the filtered benchmark.
-        Expect: Eighty runs cover those two cases with every model, history and fold.
+        Expect: Eight runs cover those two cases with every model, history and fold.
         Why: A targeted run must neither launch unselected simulations nor omit selected comparisons.
         """
         runs = benchmark.expand_benchmark(EXAMPLE, cases=["wave_isotropic", "turbulence"])
-        self.assertEqual(len(runs), 80)
+        self.assertEqual(len(runs), 8)
         self.assertEqual(
             {run["data"]["generate"]["source"]["source_id"] for run in runs},
             {"wave_isotropic", "turbulence"},
@@ -290,13 +291,13 @@ class BenchmarkExpansionTests(unittest.TestCase):
         Test ID: BM01ag
         Given: Fifteen priority-ordered cases starting with turbulence and ending with anisotropic-ridge advection.
         When: Expand each zero-based index independently.
-        Expect: Each index reproduces exactly the forty fits for its named case in the full campaign.
+        Expect: Each index reproduces exactly the four fits for its named case in the full campaign.
         Why: An off-by-one index could run a different problem or duplicate a neighbouring array task.
         """
         for index, name in enumerate(CASE_NAMES):
             with self.subTest(index=index, name=name):
                 expected = [run for run in self.runs if run["data"]["generate"]["source"]["source_id"] == name]
-                self.assertEqual(len(expected), 40)
+                self.assertEqual(len(expected), 4)
                 self.assertEqual(benchmark.expand_benchmark(EXAMPLE, case_index=index), expected)
 
     def test_invalid_array_indices_are_rejected(self):
@@ -313,18 +314,18 @@ class BenchmarkExpansionTests(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises((ValueError, TypeError)):
                 benchmark.expand_benchmark(EXAMPLE, **options)
 
-    def test_example_assigns_campaign_batch_size_and_patience_to_every_fit(self):
-        """This test aims to verify that expand_benchmark preserves the all-problems training budget.
+    def test_example_assigns_patience_to_every_fit(self):
+        """This test aims to verify that expand_benchmark preserves patience 150 for every fit.
 
         Test ID: BM01ai
-        Given: The example requests batches of 32 per rank and early-stopping patience 30.
-        When: Inspect the expanded loader and stopping settings.
-        Expect: Every fit uses those two settings.
-        Why: Losing either setting would change the optimizer batch or the allowed training duration.
+        Given: The example requests early-stopping patience 150.
+        When: Inspect the stopping settings for all expanded models and cases.
+        Expect: Every fit retains patience 150.
+        Why: A model comparison must not stop one family earlier because expansion lost its stopping budget.
         """
         self.assertEqual(
-            {(run["loader"]["batch_size"], run["early_stopping"]["patience"]) for run in self.runs},
-            {(32, 30)},
+            {run["early_stopping"]["patience"] for run in self.runs},
+            {150},
         )
 
     def test_case_names_cannot_escape_the_experiment_directory(self):
@@ -523,19 +524,21 @@ class BenchmarkExpansionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "n_splits"):
             self.expand(values)
 
-    def test_four_ranks_are_rejected_for_the_checked_in_validation_pairs(self):
-        """This test aims to verify that expand_benchmark rejects four-rank validation that would repeat examples.
+    def test_eight_ranks_allow_validation_sampler_padding(self):
+        """This test aims to verify that expand_benchmark accepts eight-rank validation with sampler padding.
 
         Test ID: BM01y
-        Given: The checked-in fifty-trajectory request, ten validation trajectories and histories one and five.
-        When: Request four GPU workers per node and expand the benchmark.
-        Expect: ValueError identifies validation pair divisibility because 990 and 950 pairs do not divide by four.
-        Why: Distributed sampler padding would bias checkpoint selection through repeated validation samples.
+        Given: Ten validation trajectories produce ten recursive validation samples.
+        When: Expand the request with eight GPU workers per node.
+        Expect: All 60 runs retain eight devices even though ten is not divisible by eight.
+        Why: The supported padded validation policy must not block the configured distributed run.
         """
         values = json.loads(EXAMPLE.read_text())
-        values["trainer"]["devices"] = 4
-        with self.assertRaisesRegex(ValueError, "validation pair count must be divisible"):
-            self.expand(values)
+        values["trainer"]["devices"] = 8
+        values["data"]["split"]["n_val_groups"] = 10
+        runs = self.expand(values)
+        self.assertEqual(len(runs), 60)
+        self.assertTrue(all(run["trainer"]["devices"] == 8 for run in runs))
 
     def test_two_explicit_devices_are_accepted_for_all_example_histories(self):
         """This test aims to verify that expand_benchmark accepts two explicitly selected devices without hardware probing.
@@ -543,14 +546,14 @@ class BenchmarkExpansionTests(unittest.TestCase):
         Test ID: BM01z
         Given: The checked-in example uses GPU indices [0,2], producing world size two.
         When: Expand the benchmark with hardware resolution patched to fail if called.
-        Expect: All 600 runs retain [0,2], since both 990 and 950 validation pairs divide evenly.
+        Expect: All 60 runs retain [0,2], with sixteen validation trajectories.
         Why: Explicit visible-device selection must be supported while matrix inspection remains hardware independent.
         """
         values = json.loads(EXAMPLE.read_text())
         values["trainer"]["devices"] = [0, 2]
         with patch.object(benchmark, "trainer_options", side_effect=AssertionError("hardware probe")):
             runs = self.expand(values)
-        self.assertEqual(len(runs), 600)
+        self.assertEqual(len(runs), 60)
         self.assertTrue(all(run["trainer"]["devices"] == [0, 2] for run in runs))
 
     def test_time_spacing_must_be_positive_and_finite(self):
@@ -616,8 +619,8 @@ class BenchmarkExpansionTests(unittest.TestCase):
         """This test aims to verify that every distinct checked-in model configuration constructs at its requested spatial scale.
 
         Test ID: BM01ad
-        Given: The example's four model families, one- or two-channel fields, histories one and five, and 256-by-256 fixed grids.
-        When: Construct each of the sixteen distinct models on CPU, releasing it before constructing the next without evaluating any fields.
+        Given: The example's four model families, one- or two-channel fields, ten-frame histories, and 256-by-256 fixed grids.
+        When: Construct each of the eight distinct models on CPU, releasing it before constructing the next without evaluating any fields.
         Expect: Every constructor returns a PyTorch module with the requested input and output channel counts.
         Why: Signature validation cannot establish that numerical builder settings and declared shearlet banks work at the actual requested scale; this checks construction, not forward accuracy or training capacity.
         """
@@ -625,7 +628,7 @@ class BenchmarkExpansionTests(unittest.TestCase):
             json.dumps(run["model"], sort_keys=True): run["model"]
             for run in self.runs
         }
-        self.assertEqual(len(settings), 16)
+        self.assertEqual(len(settings), 8)
         previous_threads = torch.get_num_threads()
         torch.set_num_threads(1)
         try:
@@ -646,7 +649,7 @@ class BenchmarkExpansionTests(unittest.TestCase):
         """This test aims to verify that the benchmark explicitly fixes the same shearlet schedule for SNO and LSNO.
 
         Test ID: BM01ae
-        Given: The checked-in 256-by-256 benchmark with both SNO and LSNO across fifteen cases and histories one and five.
+        Given: The checked-in 256-by-256 benchmark with both SNO and LSNO across fifteen cases with ten-frame histories.
         When: Expand its model configurations without constructing their banks.
         Expect: Every SNO and LSNO run contains the explicit list [1,1,2,2,4,4,8] for shears.
         Why: The experiment must retain its declared directional resolution even if package defaults change later.

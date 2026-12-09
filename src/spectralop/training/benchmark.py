@@ -3,7 +3,8 @@
 Each case owns one Datum preparation. For each saved fold, all model/history
 combinations use the same whole-trajectory memberships. Each fit has its own
 settings, model, metrics and plots in the case's runs directory. The coordinator
-launches fits sequentially in separate processes so Lightning workers enter only one fit.
+launches configurations sequentially in separate processes so Lightning workers
+enter one configured run, including its optional transport-pretraining stage.
 Use --dry-run to inspect the matrix, or --prepare-only before launching individual
 run configurations with --worker through an external distributed launcher.
 """
@@ -27,12 +28,13 @@ from .callbacks import (
     RunMetadata, _execution_info, _package_versions, training_callbacks,
 )
 from .configuration import (
-    _data_settings, _experiment_settings, _generation_settings, _loader_settings,
-    _model_settings, _settings, _stopping_settings, _trainer_settings, _training_settings,
+    _check_rollout_length, _data_settings, _experiment_settings, _generation_settings, _loader_settings,
+    _model_settings, _pretraining_settings, _settings, _stopping_settings,
+    _trainer_settings, _training_settings,
 )
 from .devices import trainer_options
 from .module import OperatorModule
-from .runner import _build_model, _build_trainer, _save_result
+from .runner import _build_model, _build_trainer, _fit_pretraining, _save_result
 from .trajectory_data import (
     TrajectoryData, _check_generation_request, _generate_preparation,
 )
@@ -43,9 +45,13 @@ def _resolve_run(values, base):
     config = _experiment_settings(values, base)
     config["data"] = _data_settings(config["data"], base, config["output_dir"])
     config["model"] = _model_settings(config["model"])
-    config["training"] = _training_settings(config["training"])
+    config["training"] = _training_settings(config["training"], config["model"])
+    _check_rollout_length(config["data"], config["training"])
     config["loader"] = _loader_settings(config["loader"])
     config["trainer"] = _trainer_settings(config["trainer"])
+    config["pretraining"] = _pretraining_settings(
+        config["pretraining"], config["model"], config["trainer"],
+    )
     config["early_stopping"] = _stopping_settings(config["early_stopping"])
     output = Path(config["output_dir"])
     if output.parent.name != "runs" or output.parent.parent != Path(config["data"]["path"]):
@@ -69,7 +75,7 @@ def _benchmark_settings(values):
     config = _settings(
         values,
         ("version", "output_dir", "seed", "data", "histories", "models", "cases", "trainer"),
-        {"training": {}, "loader": {}, "early_stopping": None}, "benchmark",
+        {"training": {}, "pretraining": {}, "loader": {}, "early_stopping": None}, "benchmark",
     )
     data = _settings(
         config["data"], ("n_records", "generation_seed", "parameters", "split"),
@@ -151,7 +157,7 @@ def _case_runs(config, case, base):
         for history, fold in product(config["histories"], folds):
             run = {
                 key: config[key] for key in (
-                    "version", "seed", "training", "loader", "trainer", "early_stopping",
+                    "version", "seed", "training", "pretraining", "loader", "trainer", "early_stopping",
                 )
             }
             run_name = f"{name}-history-{history}"
@@ -185,7 +191,10 @@ def expand_benchmark(path, *, cases=None, case_index=None):
     Common numerical parameters apply to every case. A case cannot override
     them. Declared channels determine model shapes and are checked against the
     actual saved fields before fitting. All models reuse each case's source and
-    split seeds. A history H creates T-H pairs per trajectory after role selection.
+    split seeds. One-step mode creates T-H windows per trajectory; rollout mode
+    creates one training sequence per trajectory with the configured horizon.
+    Validation independently selects one-step windows or initial-history
+    rollouts. Transport pretraining retains training-only one-step windows.
     case_index selects one case by its zero-based position in the JSON cases list.
     """
     path = Path(path).resolve()
@@ -261,7 +270,10 @@ class _SharedTrajectoryData(TrajectoryData):
 
     def prepare_data(self):
         """Reserve this fit on rank zero; completed or partial fits cannot rerun."""
+        if self._prepared:
+            return
         write_json(Path(self.run_config["output_dir"]) / "request.json", self.run_config)
+        self._prepared = True
 
 
 class _SharedRunMetadata(pl.Callback):
@@ -290,17 +302,19 @@ def train_benchmark_run(path):
     data = config["data"]
     if data["fold"] >= _benchmark_fold_count(data["generate"]):
         raise ValueError("data.fold exceeds the configured fold count")
-    options = trainer_options(config["trainer"])
+    trainer_options(config["trainer"])
     pl.seed_everything(config["seed"], workers=True)
     model = _build_model(config["model"])
+    datamodule = _SharedTrajectoryData(config)
+    _fit_pretraining(model, datamodule, config)
     module = OperatorModule(model, **config["training"])
     callbacks, checkpoint = training_callbacks(config)
     callbacks = [callback for callback in callbacks if not isinstance(callback, RunMetadata)]
     callbacks.insert(0, _SharedRunMetadata(config))
     output = Path(config["output_dir"])
-    trainer = _build_trainer(output, options, callbacks)
-    trainer.fit(module, datamodule=_SharedTrajectoryData(config))
-    _save_result(output, trainer, checkpoint, config["training"]["loss"])
+    trainer = _build_trainer(output, trainer_options(config["trainer"]), callbacks)
+    trainer.fit(module, datamodule=datamodule)
+    _save_result(output, trainer, checkpoint, config["training"]["loss"], config["pretraining"])
     return output
 
 

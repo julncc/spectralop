@@ -31,7 +31,7 @@ def build(**changes):
     return build_operator(**options)
 
 
-def native(*, conv_module=SpectralConv, positional_embedding="grid"):
+def native(*, conv_module=SpectralConv, positional_embedding="grid", norm=None):
     """State the documented architecture independently using neuralop's API."""
     return FNO(
         in_channels=2,
@@ -40,11 +40,11 @@ def native(*, conv_module=SpectralConv, positional_embedding="grid"):
         n_modes=(4, 4),
         n_layers=2,
         conv_module=conv_module,
-        lifting_channel_ratio=2,
+        lifting_channel_ratio=0,
         projection_channel_ratio=2,
         positional_embedding=positional_embedding,
         non_linearity=F.gelu,
-        norm="instance_norm",
+        norm=norm,
         complex_data=False,
         use_channel_mlp=True,
         channel_mlp_dropout=0.0,
@@ -214,12 +214,12 @@ class BackboneTests(unittest.TestCase):
         """This test aims to verify that build_operator rejects unsupported architecture options.
 
         Test ID: B01i
-        Given: Extra keyword arguments for padding, normalization or resolution scaling.
+        Given: Extra keyword arguments for padding or resolution scaling.
         When: Call build_operator with each keyword.
         Expect: TypeError names the unsupported argument.
         Why: A comparison backbone must not silently ignore architectural differences.
         """
-        for name in ("domain_padding", "norm", "resolution_scaling_factor"):
+        for name in ("domain_padding", "resolution_scaling_factor"):
             with self.subTest(name=name):
                 with self.assertRaisesRegex(TypeError, name):
                     build(**{name: None})
@@ -309,7 +309,7 @@ class BackboneTests(unittest.TestCase):
         """This test aims to verify that build_operator initializes the native architecture unchanged.
 
         Test ID: B02a
-        Given: The wrapper and an explicitly configured native FNO both seeded with 17.
+        Given: The wrapper and an explicitly configured native FNO with one biased affine lifting layer, both seeded with 17.
         When: Compare their named parameters.
         Expect: Parameter names, shapes and numerical values are exactly equal.
         Why: The wrapper must preserve the backend's trainable architecture and initialization.
@@ -328,7 +328,7 @@ class BackboneTests(unittest.TestCase):
         """This test aims to verify that model forward preserves native FNO computation.
 
         Test ID: B02b
-        Given: Equally seeded wrapper/native models and a shared float32 input on an 8 by 6 grid.
+        Given: Equally seeded wrapper/native models with one affine lift and a shared float32 input on an 8 by 6 grid.
         When: Evaluate both models.
         Expect: Their output tensors are exactly equal.
         Why: Input validation must not change the Fourier or surrounding block computation.

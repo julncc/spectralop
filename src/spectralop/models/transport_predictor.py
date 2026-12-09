@@ -182,8 +182,9 @@ class StreamFunctionPredictor(nn.Module):
 
     The FNO has in_channels+4 inputs and n_streams scalar outputs. Append only
     periodic_coordinates; disable native automatic grid embedding. Use the
-    shared two-layer lifting/projection, GELU, instance normalization, spectral
-    skips and channel MLPs. n_modes uses native full-spectrum counts, with
+    shared single biased linear lifting without activation, two-layer projection
+    with GELU, and hidden blocks with GELU, no normalization, spectral skips and
+    channel MLPs. n_modes uses native full-spectrum counts, with
     m//2+1 retained rFFT bins on the last axis. Default width is 8, mode counts
     are (8,8), depth is 3 and n_streams is 2. Counts are positive Python ints;
     hidden_channels is at least two.

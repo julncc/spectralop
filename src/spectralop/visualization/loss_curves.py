@@ -1,6 +1,6 @@
 """Plot the observed epoch losses saved by Lightning's CSV logger.
 
-Training and validation can occupy separate sparse rows. Each metric must have
+Training and optional validation can occupy separate sparse rows. Each metric must have
 at most one observation per nonnegative integer epoch. Missing observations are
 left missing; no smoothing, interpolation or loss recomputation is performed.
 """
@@ -14,10 +14,11 @@ __all__ = ["plot_training_losses"]
 _COLUMNS = ("epoch", "train_loss", "val_loss")
 
 
-def _check_header(columns):
+def _check_header(columns, required):
     """Require unambiguous epoch and loss columns, allowing other logged metrics."""
-    if columns is None or not set(_COLUMNS).issubset(columns):
-        raise ValueError("metrics CSV requires epoch, train_loss and val_loss columns")
+    if columns is None or not set(required).issubset(columns):
+        names = ", ".join(required[:-1]) + " and " + required[-1]
+        raise ValueError(f"metrics CSV requires {names} columns")
     if len(columns) != len(set(columns)):
         raise ValueError("metrics CSV column names must be unique")
 
@@ -44,12 +45,15 @@ def _loss(value, metric, row):
     return result
 
 
-def _read_losses(path):
+def _read_losses(path, *, validation=True):
     """Collect unique observations from each metric's sparse CSV rows."""
-    series = {"train_loss": {}, "val_loss": {}}
+    if not isinstance(validation, bool):
+        raise TypeError("validation must be a boolean")
+    required = _COLUMNS if validation else _COLUMNS[:2]
+    series = {metric: {} for metric in required[1:]}
     with Path(path).open(newline="", encoding="utf-8") as stream:
         reader = csv.DictReader(stream)
-        _check_header(reader.fieldnames)
+        _check_header(reader.fieldnames, required)
         for line, row in enumerate(reader, start=2):
             if None in row or any(value is None for value in row.values()):
                 raise ValueError(f"metrics CSV row {line} does not match its header")
@@ -67,32 +71,41 @@ def _read_losses(path):
     return series
 
 
-def plot_training_losses(path, *, loss="mse"):
-    """Return a headless Figure and Axes showing the saved train/validation losses.
+def plot_training_losses(path, *, loss="mse", validation=True):
+    """Return a headless Figure and Axes showing the saved epoch losses.
 
     ``path`` is a Lightning metrics CSV with epoch, train_loss and val_loss
     columns. Nonblank losses must be finite and nonnegative. Plot each series
     at its observed zero-based epochs in ascending order, without filling gaps.
-    ``loss`` is ``"mse"`` or ``"mae"`` and controls only the y-axis label.
+    ``loss`` is ``"mse"``, ``"mae"`` or ``"relative_l2"`` and controls only
+    the y-axis label.
+    Set ``validation=False`` for training-only stages: require only epoch and
+    train_loss columns and ignore any validation observations. The default
+    requires at least one observation for both training and validation.
 
     Import Matplotlib lazily. Do not change its global backend, open a window,
     save files or register a pyplot figure. The caller owns the returned figure
     and can save it explicitly with ``figure.savefig(...)``.
     """
-    if loss not in ("mse", "mae"):
-        raise ValueError("loss must be mse or mae")
-    series = _read_losses(path)
+    labels_by_loss = {
+        "mse": "Mean squared error", "mae": "Mean absolute error",
+        "relative_l2": "Relative L2 error",
+    }
+    if not isinstance(loss, str) or loss not in labels_by_loss:
+        raise ValueError("loss must be mse, mae or relative_l2")
+    series = _read_losses(path, validation=validation)
     from matplotlib.figure import Figure
 
     figure = Figure(figsize=(7, 4), layout="constrained")
     axes = figure.subplots()
-    for metric, label in (("train_loss", "Train"), ("val_loss", "Validation")):
+    labels = {"train_loss": "Train", "val_loss": "Validation"}
+    for metric in series:
         observations = sorted(series[metric].items())
         epochs, values = zip(*observations)
-        axes.plot(epochs, values, marker="o", label=label)
+        axes.plot(epochs, values, marker="o", label=labels[metric])
     axes.set_xlabel("Epoch")
-    axes.set_ylabel("Mean squared error" if loss == "mse" else "Mean absolute error")
-    axes.set_title("Training and validation loss")
+    axes.set_ylabel(labels_by_loss[loss])
+    axes.set_title("Training and validation loss" if validation else "Training loss")
     axes.grid(True, alpha=0.3)
     axes.legend()
     return figure, axes

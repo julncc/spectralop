@@ -98,7 +98,7 @@ This test aims to verify that build_operator rejects unsupported architecture op
 
 Method: `BackboneTests.test_unexposed_architecture_options_are_rejected`.
 
-- **Given:** Extra keyword arguments for padding, normalization or resolution scaling.
+- **Given:** Extra keyword arguments for padding or resolution scaling.
 - **When:** Call build_operator with each keyword.
 - **Expect:** TypeError names the unsupported argument.
 - **Why:** A comparison backbone must not silently ignore architectural differences.
@@ -164,7 +164,7 @@ This test aims to verify that build_operator initializes the native architecture
 
 Method: `BackboneTests.test_seeded_parameters_equal_the_native_fno_parameters`.
 
-- **Given:** The wrapper and an explicitly configured native FNO both seeded with 17.
+- **Given:** The wrapper and an explicitly configured native FNO with one biased affine lifting layer, both seeded with 17.
 - **When:** Compare their named parameters.
 - **Expect:** Parameter names, shapes and numerical values are exactly equal.
 - **Why:** The wrapper must preserve the backend's trainable architecture and initialization.
@@ -175,7 +175,7 @@ This test aims to verify that model forward preserves native FNO computation.
 
 Method: `BackboneTests.test_forward_equals_an_explicitly_configured_native_fno`.
 
-- **Given:** Equally seeded wrapper/native models and a shared float32 input on an 8 by 6 grid.
+- **Given:** Equally seeded wrapper/native models with one affine lift and a shared float32 input on an 8 by 6 grid.
 - **When:** Evaluate both models.
 - **Expect:** Their output tensors are exactly equal.
 - **Why:** Input validation must not change the Fourier or surrounding block computation.
@@ -463,9 +463,9 @@ This test aims to verify that expand_benchmark produces the complete declared co
 
 Method: `BenchmarkExpansionTests.test_example_expands_every_case_model_history_fold_combination`.
 
-- **Given:** The checked-in example names fifteen cases, four models, two histories and five folds.
+- **Given:** The checked-in example names fifteen cases, four models, one ten-frame history and one holdout.
 - **When:** Expand its configurations without executing a fit.
-- **Expect:** All 600 case/model/history/fold combinations have distinct output directories.
+- **Expect:** All 60 case/model/history/fold combinations have distinct output directories.
 - **Why:** Missing or duplicate runs would make the benchmark comparison incomplete or repeated.
 
 ### BM01b — test_example_preserves_common_simulation_budget
@@ -474,20 +474,20 @@ This test aims to verify that expand_benchmark applies the same configured gener
 
 Method: `BenchmarkExpansionTests.test_example_preserves_common_simulation_budget`.
 
-- **Given:** The checked-in example requests fifty trajectories, N=256, T=100 and dt=0.01.
+- **Given:** The checked-in example requests 64 trajectories, N=256, T=100 and dt=0.01.
 - **When:** Inspect the generated source configuration for every expanded run.
 - **Expect:** Every source retains those four exact settings.
 - **Why:** Model comparisons must not silently use different population sizes, grids or observation schedules.
 
-### BM01c — test_example_requests_five_seeded_group_folds
+### BM01c — test_example_requests_seeded_holdout_counts
 
-This test aims to verify that expand_benchmark requests the same five whole-trajectory folds for each fit.
+This test aims to verify that expand_benchmark requests the same whole-trajectory holdout counts for each fit.
 
-Method: `BenchmarkExpansionTests.test_example_requests_five_seeded_group_folds`.
+Method: `BenchmarkExpansionTests.test_example_requests_seeded_holdout_counts`.
 
-- **Given:** The checked-in benchmark uses fifty trajectories per case.
+- **Given:** The checked-in benchmark uses 64 trajectories per case.
 - **When:** Inspect each expanded split declaration.
-- **Expect:** Every run requests group K-fold with five splits and seed 43.
+- **Expect:** Every run reserves 16 validation and 16 test groups with seed 43, leaving 32 training groups.
 - **Why:** The intended evaluation population must be determined before any trajectory is sliced.
 
 ### BM01d — test_models_and_histories_share_the_same_case_source_and_split
@@ -496,7 +496,7 @@ This test aims to verify that expand_benchmark gives all comparisons within a ca
 
 Method: `BenchmarkExpansionTests.test_models_and_histories_share_the_same_case_source_and_split`.
 
-- **Given:** Eight model/history combinations across five folds per checked-in case.
+- **Given:** Four model/history combinations on one holdout per checked-in case.
 - **When:** Compare their generated sources and split declarations within each case.
 - **Expect:** Every comparison uses the same source parameters, generation seed and split seed.
 - **Why:** Changing scientific populations between models would confound the intended model comparison.
@@ -508,8 +508,8 @@ This test aims to verify that expand_benchmark derives scalar model channel coun
 Method: `BenchmarkExpansionTests.test_scalar_cases_pack_one_channel_per_history_frame`.
 
 - **Given:** Every checked-in case except the two wave cases has one scientific channel.
-- **When:** Inspect the derived parameters for histories one and five across all models.
-- **Expect:** in_channels is one or five respectively, and out_channels is always one.
+- **When:** Inspect the derived parameters for history ten across all models.
+- **Expect:** in_channels is ten, and out_channels is always one.
 - **Why:** A scalar history must not be mistaken for simultaneous target channels.
 
 ### BM01f — test_wave_cases_keep_both_state_channels
@@ -518,9 +518,9 @@ This test aims to verify that expand_benchmark derives two-channel wave inputs a
 
 Method: `BenchmarkExpansionTests.test_wave_cases_keep_both_state_channels`.
 
-- **Given:** Isotropic and anisotropic wave cases declare two state channels and histories one and five.
+- **Given:** Isotropic and anisotropic wave cases declare two state channels and ten-frame histories.
 - **When:** Inspect all four model families' expanded channel parameters.
-- **Expect:** Inputs contain two or ten channels, while each next-frame target retains two.
+- **Expect:** Inputs contain twenty channels, while each next-frame target retains two.
 - **Why:** Dropping the second wave state would change the physical prediction task.
 
 ### BM01g — test_lagrangian_residuals_select_the_latest_history_frame
@@ -530,8 +530,8 @@ This test aims to verify that expand_benchmark selects the newest frame for LSNO
 Method: `BenchmarkExpansionTests.test_lagrangian_residuals_select_the_latest_history_frame`.
 
 - **Given:** Scalar and two-channel wave histories packed oldest frame first.
-- **When:** Inspect the derived residual_channels for histories one and five.
-- **Expect:** Scalar residual indices are [0] or [4]; wave residual indices are [0,1] or [8,9].
+- **When:** Inspect the derived residual_channels for ten-frame histories.
+- **Expect:** Scalar residual indices are [9]; wave residual indices are [18,19].
 - **Why:** Transporting the oldest frame as the residual would silently change window-to-next-frame prediction.
 
 ### BM01h — test_case_and_run_paths_resolve_relative_to_the_request
@@ -575,7 +575,7 @@ Method: `BenchmarkExpansionTests.test_case_filter_keeps_only_requested_cases`.
 
 - **Given:** The checked-in fifteen-case example and a filter for wave_isotropic and turbulence.
 - **When:** Expand the filtered benchmark.
-- **Expect:** Eighty runs cover those two cases with every model, history and fold.
+- **Expect:** Eight runs cover those two cases with every model, history and fold.
 - **Why:** A targeted run must neither launch unselected simulations nor omit selected comparisons.
 
 ### BM01l — test_unknown_or_empty_case_selection_is_rejected
@@ -597,7 +597,7 @@ Method: `BenchmarkExpansionTests.test_array_indices_select_the_named_cases_in_ca
 
 - **Given:** Fifteen priority-ordered cases starting with turbulence and ending with anisotropic-ridge advection.
 - **When:** Expand each zero-based index independently.
-- **Expect:** Each index reproduces exactly the forty fits for its named case in the full campaign.
+- **Expect:** Each index reproduces exactly the four fits for its named case in the full campaign.
 - **Why:** An off-by-one index could run a different problem or duplicate a neighbouring array task.
 
 ### BM01ah — test_invalid_array_indices_are_rejected
@@ -611,16 +611,16 @@ Method: `BenchmarkExpansionTests.test_invalid_array_indices_are_rejected`.
 - **Expect:** Every invalid selection raises an error before preparing cases.
 - **Why:** A malformed array assignment must not silently train a different case.
 
-### BM01ai — test_example_assigns_campaign_batch_size_and_patience_to_every_fit
+### BM01ai — test_example_assigns_patience_to_every_fit
 
-This test aims to verify that expand_benchmark preserves the all-problems training budget.
+This test aims to verify that expand_benchmark preserves patience 150 for every fit.
 
-Method: `BenchmarkExpansionTests.test_example_assigns_campaign_batch_size_and_patience_to_every_fit`.
+Method: `BenchmarkExpansionTests.test_example_assigns_patience_to_every_fit`.
 
-- **Given:** The example requests batches of 32 per rank and early-stopping patience 30.
-- **When:** Inspect the expanded loader and stopping settings.
-- **Expect:** Every fit uses those two settings.
-- **Why:** Losing either setting would change the optimizer batch or the allowed training duration.
+- **Given:** The example requests early-stopping patience 150.
+- **When:** Inspect the stopping settings for all expanded models and cases.
+- **Expect:** Every fit retains patience 150.
+- **Why:** A model comparison must not stop one family earlier because expansion lost its stopping budget.
 
 ### BM01m — test_case_names_cannot_escape_the_experiment_directory
 
@@ -765,16 +765,16 @@ Method: `BenchmarkExpansionTests.test_group_kfold_requires_enough_trajectories`.
 - **Expect:** A ValueError identifying n_splits.
 - **Why:** Every fold needs a trajectory to validate and test.
 
-### BM01y — test_four_ranks_are_rejected_for_the_checked_in_validation_pairs
+### BM01y — test_eight_ranks_allow_validation_sampler_padding
 
-This test aims to verify that expand_benchmark rejects four-rank validation that would repeat examples.
+This test aims to verify that expand_benchmark accepts eight-rank validation with sampler padding.
 
-Method: `BenchmarkExpansionTests.test_four_ranks_are_rejected_for_the_checked_in_validation_pairs`.
+Method: `BenchmarkExpansionTests.test_eight_ranks_allow_validation_sampler_padding`.
 
-- **Given:** The checked-in fifty-trajectory request, ten validation trajectories and histories one and five.
-- **When:** Request four GPU workers per node and expand the benchmark.
-- **Expect:** ValueError identifies validation pair divisibility because 990 and 950 pairs do not divide by four.
-- **Why:** Distributed sampler padding would bias checkpoint selection through repeated validation samples.
+- **Given:** Ten validation trajectories produce ten recursive validation samples.
+- **When:** Expand the request with eight GPU workers per node.
+- **Expect:** All 60 runs retain eight devices even though ten is not divisible by eight.
+- **Why:** The supported padded validation policy must not block the configured distributed run.
 
 ### BM01z — test_two_explicit_devices_are_accepted_for_all_example_histories
 
@@ -784,7 +784,7 @@ Method: `BenchmarkExpansionTests.test_two_explicit_devices_are_accepted_for_all_
 
 - **Given:** The checked-in example uses GPU indices [0,2], producing world size two.
 - **When:** Expand the benchmark with hardware resolution patched to fail if called.
-- **Expect:** All 600 runs retain [0,2], since both 990 and 950 validation pairs divide evenly.
+- **Expect:** All 60 runs retain [0,2], with sixteen validation trajectories.
 - **Why:** Explicit visible-device selection must be supported while matrix inspection remains hardware independent.
 
 ### BM01aa — test_time_spacing_must_be_positive_and_finite
@@ -826,8 +826,8 @@ This test aims to verify that every distinct checked-in model configuration cons
 
 Method: `BenchmarkExpansionTests.test_checked_in_models_construct_at_the_requested_grid`.
 
-- **Given:** The example's four model families, one- or two-channel fields, histories one and five, and 256-by-256 fixed grids.
-- **When:** Construct each of the sixteen distinct models on CPU, releasing it before constructing the next without evaluating any fields.
+- **Given:** The example's four model families, one- or two-channel fields, ten-frame histories, and 256-by-256 fixed grids.
+- **When:** Construct each of the eight distinct models on CPU, releasing it before constructing the next without evaluating any fields.
 - **Expect:** Every constructor returns a PyTorch module with the requested input and output channel counts.
 - **Why:** Signature validation cannot establish that numerical builder settings and declared shearlet banks work at the actual requested scale; this checks construction, not forward accuracy or training capacity.
 
@@ -837,7 +837,7 @@ This test aims to verify that the benchmark explicitly fixes the same shearlet s
 
 Method: `BenchmarkExpansionTests.test_example_pins_the_same_shear_schedule_for_sno_and_lsno`.
 
-- **Given:** The checked-in 256-by-256 benchmark with both SNO and LSNO across fifteen cases and histories one and five.
+- **Given:** The checked-in 256-by-256 benchmark with both SNO and LSNO across fifteen cases with ten-frame histories.
 - **When:** Expand its model configurations without constructing their banks.
 - **Expect:** Every SNO and LSNO run contains the explicit list [1,1,2,2,4,4,8] for shears.
 - **Why:** The experiment must retain its declared directional resolution even if package defaults change later.
@@ -1230,6 +1230,61 @@ Method: `RolloutEvaluationTests.test_all_finished_fits_and_comparison_publish_pn
 - **When:** Open each individual and comparison artifact with Pillow.
 - **Expect:** Each directory contains a readable PNG and a three-frame animated GIF.
 - **Why:** An evaluation only written as metrics would omit the requested field and error comparisons.
+
+### EV01i — test_other_completed_histories_do_not_change_a_fixed_forecast
+
+This test aims to verify that evaluating a fit alone or alongside other histories gives identical predictions.
+
+Method: `RolloutEvaluationTests.test_other_completed_histories_do_not_change_a_fixed_forecast`.
+
+- **Given:** A saved history-one FNO and a campaign also containing history-two fits.
+- **When:** Evaluate the FNO alone and the full campaign from frame two for three predictions.
+- **Expect:** The FNO's predicted arrays and every held-out metrics row are identical.
+- **Why:** Completion of another training run must not change an existing model's measured forecast.
+
+### EV01j — test_forecast_origin_before_history_fails_before_loading_models
+
+This test aims to verify that evaluation rejects an origin that cannot supply every fit's history.
+
+Method: `RolloutEvaluationTests.test_forecast_origin_before_history_fails_before_loading_models`.
+
+- **Given:** Completed history-one and history-two fits and first forecast frame one.
+- **When:** Request a two-step evaluation with model loading mocked.
+- **Expect:** An insufficient-history error and no model loading.
+- **Why:** Negative history slicing would silently read the wrong observations.
+
+### EV01k — test_forecast_beyond_test_record_fails_before_loading_models
+
+This test aims to verify that evaluation rejects a forecast ending beyond a held-out trajectory.
+
+Method: `RolloutEvaluationTests.test_forecast_beyond_test_record_fails_before_loading_models`.
+
+- **Given:** Six-frame test records and a forecast beginning at frame two for five steps.
+- **When:** Request evaluation with model loading mocked.
+- **Expect:** An out-of-bounds error and no model loading.
+- **Why:** Missing future observations must not shorten the measured horizon silently.
+
+### EV01l — test_forecast_beyond_comparison_record_fails_before_loading_models
+
+This test aims to verify that evaluation checks the independent comparison interval before loading models.
+
+Method: `RolloutEvaluationTests.test_forecast_beyond_comparison_record_fails_before_loading_models`.
+
+- **Given:** Six-frame test records and a supplied comparison reference containing only three frames.
+- **When:** Request two predictions beginning at frame two.
+- **Expect:** An error naming the short comparison record and no model loading.
+- **Why:** A valid test population does not guarantee that a separately generated comparison covers the same interval.
+
+### EV02a — test_forecast_metrics_preserve_physical_observation_times
+
+This test aims to verify that evaluation writes saved physical times rather than frame indices multiplied by dt.
+
+Method: `EvaluationTimeTests.test_forecast_metrics_preserve_physical_observation_times`.
+
+- **Given:** A constant four-frame field observed at times 5.0, 5.25, 5.5 and 5.75.
+- **When:** Forecast frames two and three with an identity model.
+- **Expect:** The metrics rows identify physical times 5.5 and 5.75.
+- **Why:** Scientific trajectories may begin at a nonzero physical time.
 
 ### EV01f — test_api_and_cli_select_the_rollout_device
 
@@ -1749,7 +1804,7 @@ Method: `ExperimentConfigurationTests.test_resolves_declared_defaults`.
 
 - **Given:** A two-channel FNO request omitting optional training and loader settings.
 - **When:** Read its JSON configuration.
-- **Expect:** MSE, AdamW settings, batch size four, CPU, one device and no early stop.
+- **Expect:** One-step MSE, no horizon, checkpointing enabled, zero transport weights, AdamW settings, batch size four, CPU, one device and no early stop.
 - **Why:** Replaying a resolved request must not depend on hidden Trainer defaults.
 
 ### EX01b — test_paths_resolve_against_configuration_directory
@@ -2071,16 +2126,16 @@ Method: `ExperimentConfigurationTests.test_positive_execution_counts_reject_zero
 - **Expect:** ValueError naming the changed count.
 - **Why:** Required execution resources cannot be empty or negatively sized.
 
-### EX01af — test_history_defaults_to_one_input_frame
+### EX01af — test_history_defaults_to_ten_input_frames
 
-This test aims to verify that load_experiment_config defaults history to one frame.
+This test aims to verify that load_experiment_config defaults history to ten frames.
 
-Method: `ExperimentConfigurationTests.test_history_defaults_to_one_input_frame`.
+Method: `ExperimentConfigurationTests.test_history_defaults_to_ten_input_frames`.
 
 - **Given:** A data request with path, fold and field, omitting history.
 - **When:** Resolve its JSON configuration.
-- **Expect:** data.history equals one.
-- **Why:** The default request must explicitly record adjacent frame-to-frame training.
+- **Expect:** data.history equals ten.
+- **Why:** The default request must explicitly record its temporal context for replay.
 
 ### EX01ag — test_history_preserves_the_requested_input_frame_count
 
@@ -2216,16 +2271,16 @@ Method: `DistributedExperimentTests.test_distributed_validation_matches_unique_p
 - **Expect:** The direct MSE matches result.json within 3e-6 relative and absolute tolerance.
 - **Why:** Distributed bookkeeping must not omit later frames, duplicate pairs or weight local means incorrectly.
 
-### ED01d — test_nondivisible_validation_pair_count_is_rejected
+### ED01d — test_nondivisible_validation_mean_includes_sampler_padding
 
-This test aims to verify that the distributed CLI rejects validation pair counts requiring sampler padding.
+This test aims to verify that the distributed CLI includes padded validation visits in its mean.
 
-Method: `DistributedExperimentTests.test_nondivisible_validation_pair_count_is_rejected`.
+Method: `DistributedExperimentTests.test_nondivisible_validation_mean_includes_sampler_padding`.
 
 - **Given:** Nine four-frame records split into three folds leave nine adjacent validation pairs for two ranks.
 - **When:** Run the actual two-rank experiment CLI.
-- **Expect:** A nonzero exit naming validation divisibility and no completed result.json.
-- **Why:** Padding would repeat a validation pair and bias the score used to select checkpoints.
+- **Expect:** Training completes and the saved score matches the ten visits: nine distinct pairs plus the first pair repeated, within 3e-6 tolerance.
+- **Why:** Permitted sampler padding must be documented and measured as repeated visits rather than an exact unique-pair mean.
 
 ### ED01e — test_odd_record_count_with_even_pair_count_is_accepted
 
@@ -2910,7 +2965,7 @@ This test aims to verify that build_fno preserves the requested native predictio
 
 Method: `FNOTests.test_predictions_equal_the_explicit_native_architecture`.
 
-- **Given:** Public and native models seeded with 17, three input channels, two output channels, width six, modes (5, 7), three layers and a shared 8 by 9 input.
+- **Given:** Public and native models seeded with 17, three input channels, two output channels, width six, modes (5, 7), one biased affine lift, three blocks and a shared 8 by 9 input.
 - **When:** Evaluate both models on the deterministic sine-valued input.
 - **Expect:** Their output tensors are exactly equal without a numerical tolerance.
 - **Why:** Missing constructor arguments or changed surrounding blocks would alter the result.
@@ -3587,7 +3642,7 @@ This test aims to verify that LFNO computes the declared native Fourier correcti
 
 Method: `FourierAblationTests.test_nonzero_correction_matches_an_independently_declared_native_fno`.
 
-- **Given:** Nonzero transport and correction projections and an independently constructed native FNO with the declared lifting, blocks, skips and projection.
+- **Given:** Nonzero transport and correction projections and an independently constructed native FNO with one biased affine lift and the declared blocks, skips and projection.
 - **When:** Copy the correction parameters into that native model and evaluate both on the warped fields plus explicit periodic coordinates.
 - **Expect:** The correction tensors are nonzero and exactly equal.
 - **Why:** Zero outputs cannot expose missing architecture options; this comparison verifies the complete active correction computation.
@@ -4064,7 +4119,7 @@ Method: `LossCurveTests.test_unsupported_objective_label_is_rejected`.
 
 - **Given:** A valid CSV and loss set to rmse, null or an integer.
 - **When:** Request the plot.
-- **Expect:** ValueError identifies mse and mae as the supported labels.
+- **Expect:** ValueError identifies mse, mae and relative_l2 as the supported labels.
 - **Why:** An incorrect objective label would misstate the saved values' meaning.
 
 ### LC01u — test_module_import_does_not_import_matplotlib
@@ -4077,6 +4132,72 @@ Method: `LossCurveTests.test_module_import_does_not_import_matplotlib`.
 - **When:** Inspect its imported module names without constructing a plot.
 - **Expect:** No matplotlib module is loaded.
 - **Why:** Optional plotting must not initialize a rendering backend during ordinary package imports.
+
+### LC02a — test_train_only_plot_preserves_observations_without_validation
+
+This test aims to verify that plot_training_losses renders the observed training curve without requiring validation data.
+
+Method: `LossCurveTests.test_train_only_plot_preserves_observations_without_validation`.
+
+- **Given:** A CSV contains only epoch and train_loss with observations (2,0.5) and (0,4).
+- **When:** Plot with validation=False.
+- **Expect:** One line named Train has points (0,4) and (2,0.5), and the title names only training loss.
+- **Why:** A training-only warmup must produce an inspection artifact without fabricated held-out measurements.
+
+### LC02b — test_validation_setting_requires_a_boolean
+
+This test aims to verify that plot_training_losses rejects nonboolean validation selectors.
+
+Method: `LossCurveTests.test_validation_setting_requires_a_boolean`.
+
+- **Given:** A valid CSV and validation equal to zero, one, null, a string or a list.
+- **When:** Request each plot.
+- **Expect:** TypeError names validation and requires a boolean.
+- **Why:** A mistyped setting must not silently hide or demand held-out metrics.
+
+### LC02c — test_train_only_plot_still_requires_training_column
+
+This test aims to verify that plot_training_losses requires a named train_loss column in training-only mode.
+
+Method: `LossCurveTests.test_train_only_plot_still_requires_training_column`.
+
+- **Given:** A CSV has epoch and val_loss but no train_loss column.
+- **When:** Plot with validation=False.
+- **Expect:** ValueError requires epoch and train_loss columns.
+- **Why:** A held-out curve must not be relabeled as a training observation.
+
+### LC02d — test_train_only_plot_still_requires_a_training_observation
+
+This test aims to verify that plot_training_losses rejects an absent training series in training-only mode.
+
+Method: `LossCurveTests.test_train_only_plot_still_requires_a_training_observation`.
+
+- **Given:** A CSV contains the required epoch and train_loss columns but no recorded loss.
+- **When:** Plot with validation=False.
+- **Expect:** ValueError requires at least one train_loss observation.
+- **Why:** An empty warmup log must not be presented as a completed training curve.
+
+### LC02e — test_train_only_plot_rejects_duplicate_columns
+
+This test aims to verify that plot_training_losses retains unique-column validation in training-only mode.
+
+Method: `LossCurveTests.test_train_only_plot_rejects_duplicate_columns`.
+
+- **Given:** A CSV repeats train_loss in its header with conflicting values.
+- **When:** Plot with validation=False.
+- **Expect:** ValueError requires unique column names.
+- **Why:** Dropping validation must not permit the CSV parser to discard a conflicting training value.
+
+### LC02f — test_train_only_plot_rejects_duplicate_epoch_observations
+
+This test aims to verify that plot_training_losses rejects repeated training observations in training-only mode.
+
+Method: `LossCurveTests.test_train_only_plot_rejects_duplicate_epoch_observations`.
+
+- **Given:** A CSV records training losses one and two at the same epoch zero.
+- **When:** Plot with validation=False.
+- **Expect:** ValueError identifies duplicate train_loss at epoch zero.
+- **Why:** A plotting helper must not invent an averaging or selection policy for repeated warmup rows.
 
 ## test_modules.py
 
@@ -4102,6 +4223,140 @@ Method: `ModuleOrganizationTests.test_layer_imports_do_not_load_models`.
 - **Expect:** No spectralop.models or spectralop.training module appears in sys.modules.
 - **Why:** Reusing a layer must not depend on an unrelated complete model or training adapter.
 
+## test_objective.py
+
+### OB01a — test_per_example_ratios_are_averaged
+
+This test aims to verify that Objective averages unsquared relative norms per example.
+
+Method: `RelativeL2Tests.test_per_example_ratios_are_averaged`.
+
+- **Given:** Two two-channel fields with target norms 5 and 12 and error norms 5 and 24.
+- **When:** Evaluate relative_l2 over the two examples.
+- **Expect:** A scalar float32 value (5/5 + 24/12)/2 = 1.5 exactly.
+- **Why:** A batch-global ratio, squared ratio or per-channel normalization gives a different objective.
+
+### OB01b — test_prediction_gradient_matches_manual_derivative
+
+This test aims to verify that Objective differentiates each relative norm with its batch weight.
+
+Method: `RelativeL2Tests.test_prediction_gradient_matches_manual_derivative`.
+
+- **Given:** Target vectors (3,0,0,4) and (0,0,0,12), with errors (3,0,0,4) and (0,0,0,24).
+- **When:** Backpropagate relative_l2 to predictions.
+- **Expect:** Gradients (3/50,0,0,4/50) and (0,0,0,1/24), within float32 rounding.
+- **Why:** The loss must retain its analytical derivative through norm reduction and precision conversion.
+
+### OB01c — test_joint_rescaling_preserves_relative_error
+
+This test aims to verify that Objective does not impose an amplitude floor on nonzero targets.
+
+Method: `RelativeL2Tests.test_joint_rescaling_preserves_relative_error`.
+
+- **Given:** The same two-example problem scaled jointly by 1e-30, 1e-10, -2 or 1e30.
+- **When:** Compute relative_l2 for each scaled prediction and target.
+- **Expect:** Loss 1.5 within 2e-6 relative tolerance for input float32 rounding.
+- **Why:** Implicit epsilon floors, underflowed norms or overflowed norms would change relative weighting.
+
+### OB01d — test_exact_nonzero_prediction_has_zero_loss
+
+This test aims to verify that Objective returns zero at exact agreement with nonzero fields.
+
+Method: `RelativeL2Tests.test_exact_nonzero_prediction_has_zero_loss`.
+
+- **Given:** Two nonzero target fields and identical predictions.
+- **When:** Calculate relative_l2.
+- **Expect:** Exactly zero loss.
+- **Why:** A stabilizer must not introduce an error floor at a correct prediction.
+
+### OB01e — test_exact_nonzero_prediction_has_zero_subgradient
+
+This test aims to verify that Objective uses a finite zero subgradient at exact agreement.
+
+Method: `RelativeL2Tests.test_exact_nonzero_prediction_has_zero_subgradient`.
+
+- **Given:** Trainable predictions exactly equal to nonzero targets.
+- **When:** Backpropagate relative_l2.
+- **Expect:** Every prediction gradient is exactly zero.
+- **Why:** Differentiating a manual square-root-of-squares can produce NaN at zero residual.
+
+### OB01f — test_one_zero_target_rejects_the_batch
+
+This test aims to verify that Objective refuses an undefined ratio in any batch example.
+
+Method: `RelativeL2Tests.test_one_zero_target_rejects_the_batch`.
+
+- **Given:** One valid target field and one zero target with a nonzero prediction.
+- **When:** Calculate relative_l2 over both examples.
+- **Expect:** ValueError identifies the nonzero target norm requirement.
+- **Why:** Skipping the example or inventing a denominator would silently change the optimization problem.
+
+### OB01g — test_matching_zero_target_is_still_rejected
+
+This test aims to verify that Objective rejects zero-over-zero even at exact agreement.
+
+Method: `RelativeL2Tests.test_matching_zero_target_is_still_rejected`.
+
+- **Given:** A zero prediction and zero target of shape (1,1,2,2).
+- **When:** Calculate relative_l2.
+- **Expect:** ValueError identifies the nonzero target norm requirement.
+- **Why:** The training objective must not acquire a discontinuous special definition for zero targets.
+
+### OB01h — test_large_opposite_fields_do_not_overflow_before_the_ratio
+
+This test aims to verify that Objective subtracts large finite fields in sufficient precision.
+
+Method: `RelativeL2Tests.test_large_opposite_fields_do_not_overflow_before_the_ratio`.
+
+- **Given:** A target filled with 3e38 and a prediction filled with -3e38.
+- **When:** Calculate relative_l2.
+- **Expect:** Exactly 2 rather than an intermediate overflow.
+- **Why:** Float32 subtraction can overflow even though the dimensionless relative error is small.
+
+### OB01i — test_small_nonzero_target_preserves_the_finite_gradient
+
+This test aims to verify that Objective retains the analytical gradient for small nonzero fields.
+
+Method: `RelativeL2Tests.test_small_nonzero_target_preserves_the_finite_gradient`.
+
+- **Given:** A one-element target of 1e-30 and prediction twice that target.
+- **When:** Backpropagate relative_l2 to the prediction.
+- **Expect:** Gradient approximately 1e30, within 2e-6 relative float32 tolerance.
+- **Why:** Squaring in float32 would erase the target norm and invalidate this representable gradient.
+
+### OB01j — test_ratio_not_representable_in_float32_is_rejected
+
+This test aims to verify that Objective rejects a relative loss beyond its output precision.
+
+Method: `RelativeL2Tests.test_ratio_not_representable_in_float32_is_rejected`.
+
+- **Given:** A prediction of 3e38 and a nonzero target of 1e-10.
+- **When:** Calculate relative_l2.
+- **Expect:** ValueError states that loss must be finite in float32.
+- **Why:** Finite double-precision intermediate values must not return an infinite training scalar.
+
+### OB01k — test_noncontiguous_fields_have_the_same_loss
+
+This test aims to verify that Objective accepts valid fields without requiring contiguous storage.
+
+Method: `RelativeL2Tests.test_noncontiguous_fields_have_the_same_loss`.
+
+- **Given:** The two-example fields with channel and width dimensions transposed.
+- **When:** Compute relative_l2 on the noncontiguous views.
+- **Expect:** Exactly 1.5, as for the original fields.
+- **Why:** Tensor layout must not alter which physical entries participate in the norm.
+
+### OB01l — test_relative_loss_does_not_modify_supplied_fields
+
+This test aims to verify that Objective leaves caller-owned field values unchanged.
+
+Method: `RelativeL2Tests.test_relative_loss_does_not_modify_supplied_fields`.
+
+- **Given:** Prediction and target fields with saved copies of their values.
+- **When:** Compute relative_l2 and backpropagate to predictions.
+- **Expect:** Both supplied fields retain their original values exactly.
+- **Why:** Loss normalization must not modify data reused by another objective or iteration.
+
 ## test_optimizer_settings.py
 
 ### OP01a — test_default_optimizer_settings
@@ -4112,19 +4367,19 @@ Method: `OptimizerConfigurationTests.test_default_optimizer_settings`.
 
 - **Given:** No optimizer settings.
 - **When:** Resolve the configuration.
-- **Expect:** Exactly name='adamw', lr=0.001 and weight_decay=0.0, without a scheduler.
+- **Expect:** name='adamw', lr=0.001, weight_decay=0.0 and decay_policy='selective', without a scheduler.
 - **Why:** Omitted settings must have a documented and reproducible meaning.
 
-### OP01b — test_adam_defaults_have_no_decay_option
+### OP01b — test_adam_defaults_disable_decay_with_all_parameter_policy
 
 This test aims to verify that optimizer_config resolves Adam without introducing weight decay.
 
-Method: `OptimizerConfigurationTests.test_adam_defaults_have_no_decay_option`.
+Method: `OptimizerConfigurationTests.test_adam_defaults_disable_decay_with_all_parameter_policy`.
 
 - **Given:** name='adam' and no other settings.
 - **When:** Resolve the configuration.
-- **Expect:** Exactly name='adam' and lr=0.001.
-- **Why:** Adam and decoupled AdamW decay are distinct requested optimizers.
+- **Expect:** name='adam', lr=0.001, weight_decay=0.0 and decay_policy='all'.
+- **Why:** Omitted decay must remain zero while recording which parameters a positive value would affect.
 
 ### OP01c — test_optimizer_options_require_dictionary
 
@@ -4159,16 +4414,16 @@ Method: `OptimizerConfigurationTests.test_unknown_optimizer_name_is_rejected`.
 - **Expect:** ValueError naming optimizer.name.
 - **Why:** A different optimization rule must never be selected implicitly.
 
-### OP01f — test_adam_rejects_weight_decay
+### OP01f — test_adam_accepts_weight_decay
 
-This test aims to verify that optimizer_config rejects weight_decay under Adam.
+This test aims to verify that optimizer_config retains explicitly requested Adam weight decay.
 
-Method: `OptimizerConfigurationTests.test_adam_rejects_weight_decay`.
+Method: `OptimizerConfigurationTests.test_adam_accepts_weight_decay`.
 
 - **Given:** name='adam' with weight_decay=0 or 0.2.
 - **When:** Resolve the configuration.
-- **Expect:** ValueError requiring AdamW for the decay option.
-- **Why:** The same key must not switch between coupled and decoupled regularization.
+- **Expect:** The resolved Adam settings retain that weight_decay value.
+- **Why:** A coupled L2 training recipe needs its requested regularization strength preserved.
 
 ### OP01g — test_plateau_defaults_are_explicit
 
@@ -4203,11 +4458,11 @@ Method: `OptimizerConfigurationTests.test_scheduler_rejects_unknown_options`.
 - **Expect:** ValueError naming period.
 - **Why:** Ignoring a scheduling option would change the requested learning-rate sequence.
 
-### OP01j — test_scheduler_requires_plateau_name
+### OP01j — test_scheduler_requires_known_name
 
-This test aims to verify that optimizer_config requires an explicit plateau scheduler name.
+This test aims to verify that optimizer_config requires an explicit supported scheduler name.
 
-Method: `OptimizerConfigurationTests.test_scheduler_requires_plateau_name`.
+Method: `OptimizerConfigurationTests.test_scheduler_requires_known_name`.
 
 - **Given:** An empty scheduler dictionary or name='cosine'.
 - **When:** Resolve the optimizer configuration.
@@ -4421,7 +4676,7 @@ This test aims to verify that the installed wheel produces the same values as th
 Method: `PackageTests.test_wheel_preserves_native_fno_output`.
 
 - **Given:** A wheel built from the package, installed outside the checkout, and an index-coded 8x9 input.
-- **When:** Construct spectralop.models.backbone.build_operator and native instance-normalized FNO with seed 17 and identical dimensions.
+- **When:** Construct spectralop.models.backbone.build_operator and native FNO with one affine lift and no normalization, using seed 17 and identical dimensions.
 - **Expect:** Their outputs are exactly equal when importing only the installed package.
 - **Why:** Source-tree tests cannot detect a wheel missing the public implementation or packaging stale code.
 
@@ -4432,7 +4687,7 @@ This test aims to verify that a wheel rebuilt from the source archive preserves 
 Method: `PackageTests.test_source_archive_rebuild_preserves_native_fno_output`.
 
 - **Given:** The source archive unpacked outside the checkout and rebuilt into an installed wheel.
-- **When:** Compare spectralop.models.backbone.build_operator and native instance-normalized FNO with identical seed, dimensions and an 8x9 input.
+- **When:** Compare spectralop.models.backbone.build_operator and native FNO with one affine lift and no normalization, using identical seed, dimensions and an 8x9 input.
 - **Expect:** Their outputs are exactly equal using the rebuilt installation.
 - **Why:** A working direct wheel does not prove the source archive contains everything needed to rebuild it.
 
@@ -4454,7 +4709,7 @@ This test aims to verify that build_fno works from the installed wheel.
 Method: `PackageTests.test_wheel_preserves_build_fno_output`.
 
 - **Given:** A wheel installed outside the checkout and an index-coded 8x9 input.
-- **When:** Construct build_fno and native instance-normalized FNO with seed 17 and identical dimensions.
+- **When:** Construct build_fno and native FNO with one affine lift and no normalization, using seed 17 and identical dimensions.
 - **Expect:** Their outputs are exactly equal using spectralop.models.fno from the installation.
 - **Why:** The model module must be included in the wheel and retain its numerical behavior.
 
@@ -4465,7 +4720,7 @@ This test aims to verify that build_fno works after rebuilding the source archiv
 Method: `PackageTests.test_source_archive_rebuild_preserves_build_fno_output`.
 
 - **Given:** The source archive rebuilt into a wheel and installed outside the checkout.
-- **When:** Compare build_fno and native instance-normalized FNO with seed 17 and an index-coded 8x9 input.
+- **When:** Compare build_fno and native FNO with one affine lift and no normalization, using seed 17 and an index-coded 8x9 input.
 - **Expect:** Their outputs are exactly equal using spectralop.models.fno from the rebuilt installation.
 - **Why:** A source release must contain the model module and its dependencies so rebuilding preserves behavior.
 
@@ -4520,7 +4775,7 @@ This test aims to verify that installed build_sno matches an explicitly construc
 Method: `PackageTests.test_wheel_preserves_sno_model_output`.
 
 - **Given:** A directly built wheel, two equally seeded models with SNO layers and an 8x9 input.
-- **When:** Compare build_sno with native FNO configured with the same SNO factory and instance normalization.
+- **When:** Compare build_sno with native FNO configured with the same SNO factory, one affine lift and no normalization.
 - **Expect:** Predictions are exactly equal using the installed package.
 - **Why:** Packaging must preserve the complete public SNO model construction, not just the standalone layer.
 
@@ -4531,7 +4786,7 @@ This test aims to verify that build_sno matches neuralop after rebuilding its so
 Method: `PackageTests.test_source_archive_rebuild_preserves_sno_model_output`.
 
 - **Given:** A source-rebuilt installation, two equally seeded SNO models and an 8x9 input.
-- **When:** Compare build_sno with native FNO configured with the same SNO factory and instance normalization.
+- **When:** Compare build_sno with native FNO configured with the same SNO factory, one affine lift and no normalization.
 - **Expect:** Predictions are exactly equal using the rebuilt package.
 - **Why:** Rebuilding a source release must retain the public model factory and its integration settings.
 
@@ -4763,7 +5018,7 @@ Method: `PackageTests.test_installed_benchmark_expands_the_complete_matrix`.
 
 - **Given:** A direct wheel and a source-rebuilt wheel installed outside the checkout.
 - **When:** Import each installed benchmark module and expand all_problems.json.
-- **Expect:** Each installation resolves 600 runs sharing fifteen problem preparations.
+- **Expect:** Each installation resolves 60 runs sharing fifteen problem preparations with ten-frame histories.
 - **Why:** The training entry point and its internal composition imports must survive packaging.
 
 ## test_rollout.py
@@ -6144,7 +6399,7 @@ This test aims to verify that build_sno preserves the explicitly specified nativ
 
 Method: `ModelTests.test_prediction_matches_an_explicit_native_architecture`.
 
-- **Given:** The public builder and an independent native FNO declaration each start from seed 31.
+- **Given:** The public builder and an independent native FNO declaration both use one biased affine lift and each start from seed 31.
 - **When:** Evaluate both on two-channel 8 by 9 fields.
 - **Expect:** Their three-channel predictions are exactly equal.
 - **Why:** A custom spectral method must not silently alter surrounding lifts, skips, normalization or projection.
@@ -6404,6 +6659,17 @@ Method: `TrainingOwnershipAndLossTests.test_mae_loss_and_parameter_gradient_matc
 - **Expect:** Loss equals (2+4+6+8)/4=5 and dL/dw=(1+2+3+4)/4=2.5 exactly.
 - **Why:** Configurable loss selection must change both the objective and its derivative as declared.
 
+### TR02i — test_relative_l2_is_used_by_the_training_step
+
+This test aims to verify that OperatorModule delegates training to the selected relative-L2 objective.
+
+Method: `TrainingOwnershipAndLossTests.test_relative_l2_is_used_by_the_training_step`.
+
+- **Given:** Inputs [1,2,3,4], identical targets and a learned multiplier of two.
+- **When:** Call training_step with loss='relative_l2'.
+- **Expect:** Exactly 1, the norm of the error divided by the target norm.
+- **Why:** Exposing a standalone loss is insufficient if the training adapter uses a different objective.
+
 ### TR02g — test_train_and_validation_logs_request_sample_weighted_distributed_epoch_means
 
 This test aims to verify that OperatorModule logs each stage with explicit epoch aggregation settings.
@@ -6412,18 +6678,18 @@ Method: `TrainingOwnershipAndLossTests.test_train_and_validation_logs_request_sa
 
 - **Given:** A batch containing two examples.
 - **When:** Run a training step and a validation step while capturing log calls.
-- **Expect:** train_loss and val_loss each request on_step=False, on_epoch=True, sync_dist=True and batch_size=2.
+- **Expect:** Each stage logs total, task, alignment and velocity with on_step=False, on_epoch=True, sync_dist=True and batch_size=2.
 - **Why:** Correct distributed and final-short-batch aggregation requires an explicit example count.
 
 ### TR02h — test_saved_hyperparameters_exclude_model_objects
 
-This test aims to verify that OperatorModule saves only explicit loss and optimizer configuration.
+This test aims to verify that OperatorModule saves explicit training settings without model objects.
 
 Method: `TrainingOwnershipAndLossTests.test_saved_hyperparameters_exclude_model_objects`.
 
 - **Given:** An operator with loss="mae" and AdamW options lr=0.03 and weight_decay=0.2.
 - **When:** Inspect the adapter's saved hyperparameters.
-- **Expect:** Loss and resolved optimizer settings are present, with no model or architecture factory.
+- **Expect:** Loss, resolved optimizer settings, zero transport coefficients and one-step training settings are present, with no model or architecture factory.
 - **Why:** Checkpoints should restore into an explicitly rebuilt model rather than pickle an architecture object.
 
 ### TR03a — test_batch_requires_exactly_two_ordered_entries
@@ -6591,6 +6857,28 @@ Method: `TrainingIntegrationTests.test_real_trainer_reduces_loss_on_tiny_determi
 - **Expect:** Final MSE is less than one tenth of its initial value and the parameter remains finite.
 - **Why:** Correct loss tensors alone do not prove that automatic backward and optimizer stepping are connected.
 
+### TR04m — test_real_trainer_reduces_relative_l2
+
+This test aims to verify that relative-L2 gradients drive learning through a real Lightning fit.
+
+Method: `TrainingIntegrationTests.test_real_trainer_reduces_relative_l2`.
+
+- **Given:** Four nonzero examples of y=2*x and a learned scalar initialized at zero with learning rate 0.1.
+- **When:** Fit twenty full-batch CPU epochs using relative_l2.
+- **Expect:** The independently calculated error abs(weight/2 - 1) falls below 0.1 from its initial value 1.
+- **Why:** The norm and precision conversions must remain connected to automatic backward and optimizer updates.
+
+### TR04n — test_checkpoint_restores_relative_l2_selection
+
+This test aims to verify that loading a Lightning checkpoint retains relative-L2 loss selection.
+
+Method: `TrainingIntegrationTests.test_checkpoint_restores_relative_l2_selection`.
+
+- **Given:** A one-epoch relative_l2 fit of a scalar on nonzero targets, saved to a checkpoint.
+- **When:** Load that checkpoint with a fresh scalar model and evaluate its objective.
+- **Expect:** The restored loss name is relative_l2 and predictions twice their targets give loss 1.
+- **Why:** Evaluation or continued training must not silently revert the saved objective to default MSE.
+
 ### TR04d — test_all_operator_families_learn_during_short_cpu_fits
 
 This test aims to verify that the same OperatorModule trains each supported operator family.
@@ -6641,7 +6929,7 @@ This test aims to verify that OperatorModule rejects checkpoint training setting
 
 Method: `TrainingIntegrationTests.test_checkpoint_training_configuration_cannot_silently_change`.
 
-- **Given:** A version-one checkpoint configuration with a changed loss, learning rate, weight decay or a missing setting.
+- **Given:** A version-one checkpoint with a changed loss, optimizer setting or transport coefficient, or missing loss/optimizer settings.
 - **When:** Invoke the checkpoint-load hook on the requested adapter.
 - **Expect:** ValueError for every inconsistent declaration.
 - **Why:** Resuming under a different objective or optimizer configuration must not happen silently.
@@ -6654,7 +6942,7 @@ Method: `TrainingIntegrationTests.test_saved_checkpoint_training_configuration_i
 
 - **Given:** An adapter using MAE, learning rate 0.03 and weight decay 0.2.
 - **When:** Save checkpoint metadata, then change the live loss and Lightning's hyperparameter dictionary.
-- **Expect:** The saved version-one training configuration retains the original loss and nested optimizer values.
+- **Expect:** The saved version-one configuration retains the original loss, optimizer, zero transport coefficients and default one-step training settings.
 - **Why:** Lightning merges load-time overrides into hyper_parameters before the checkpoint-load hook runs.
 
 ### TR04j — test_load_from_checkpoint_rejects_training_configuration_overrides
@@ -6808,8 +7096,8 @@ This test aims to verify that val_loss weights unequal local batches across rank
 
 Method: `DistributedTrainingTests.test_distributed_validation_matches_global_example_mean`.
 
-- **Given:** Eight distinct examples, two validation shards and local batches of sizes three and one.
-- **When:** Compare logged val_loss with a direct mean squared error over all eight examples.
+- **Given:** Eight examples, local validation batches of sizes three and one, and Lagrangian penalty weights 0.2 and 0.001.
+- **When:** Compare logged val_loss with the direct task MSE plus weighted alignment MSE and summed stream velocity means over all examples.
 - **Expect:** Both ranks agree with the direct calculation within 3e-6 relative and absolute tolerance.
 - **Why:** Averaging batch means equally would overweight each rank's shorter final batch.
 
@@ -6824,7 +7112,29 @@ Method: `DistributedTrainingTests.test_short_distributed_fits_keep_parameters_fi
 - **Expect:** All real and complex parameters remain finite.
 - **Why:** Agreement between replicas would also hold if both replicas had identical invalid values.
 
+### TD01h — test_distributed_validation_components_match_global_example_means
+
+This test aims to verify that OperatorModule reduces raw validation components by sample count across ranks.
+
+Method: `DistributedTrainingTests.test_distributed_validation_components_match_global_example_means`.
+
+- **Given:** Eight examples, two ranks with validation batches of sizes three and one, and both penalties enabled for LSNO, LFNO and IU-LSNO.
+- **When:** Compare logged raw components with task MSE, residual-channel alignment MSE and summed stream velocity means computed over all eight examples.
+- **Expect:** Both ranks match each direct component mean within 3e-6 relative and absolute tolerance, including zero disabled penalties.
+- **Why:** Unweighted batch averaging or logging coefficient-scaled components would misreport the global objective diagnostics.
+
 ## test_trajectory_pairs.py
+
+### TP01ad — test_default_history_uses_ten_input_frames
+
+This test aims to verify that trajectory_pairs defaults to ten-frame input histories.
+
+Method: `TrajectoryPairTests.test_default_history_uses_ten_input_frames`.
+
+- **Given:** Four twelve-frame trajectories with two physical channels per frame.
+- **When:** Construct datasets without supplying history and inspect the first training pair.
+- **Expect:** Four training pairs; the first packs frames zero through nine into twenty channels and targets frame ten.
+- **Why:** The public slicer and experiment configuration must use the same default temporal context.
 
 ### TP01a — test_single_frame_values_follow_saved_record_and_time_order
 
@@ -6833,7 +7143,7 @@ This test aims to verify that trajectory_pairs returns every adjacent frame in s
 Method: `TrajectoryPairTests.test_single_frame_values_follow_saved_record_and_time_order`.
 
 - **Given:** Four-frame trajectories in catalog order c,a,d,b and training order b,a.
-- **When:** Build the default history-one datasets.
+- **When:** Explicitly build history-one datasets.
 - **Expect:** Six training pairs, with b's 0-to-1, 1-to-2 and 2-to-3 pairs before a's pairs.
 - **Why:** Sorting catalog entries or skipping an endpoint would change the training examples.
 
@@ -8038,6 +8348,239 @@ Method: `GradientAndOwnershipTests.test_zero_step_exponential_owns_its_returned_
 - **Expect:** The original velocity remains exactly unchanged.
 - **Why:** The no-squaring case must not expose caller storage through an alias.
 
+## test_transport_configuration.py
+
+### TC01a — test_lagrangian_families_receive_transport_defaults
+
+This test aims to verify that load_experiment_config enables the declared transport defaults for LSNO and LFNO.
+
+Method: `TransportConfigurationTests.test_lagrangian_families_receive_transport_defaults`.
+
+- **Given:** Either family has explicit residual channels and omits both coefficients.
+- **When:** Resolve its JSON training section.
+- **Expect:** alignment_weight is 0.2 and velocity_weight is 0.001.
+- **Why:** Every saved transport run must record the actual default penalties used in optimization.
+
+### TC01b — test_nonlagrangian_families_receive_zero_defaults
+
+This test aims to verify that load_experiment_config disables transport penalties for FNO and SNO.
+
+Method: `TransportConfigurationTests.test_nonlagrangian_families_receive_zero_defaults`.
+
+- **Given:** Either ordinary spectral family omits both coefficients.
+- **When:** Resolve its JSON training section.
+- **Expect:** Both saved coefficients are exactly zero.
+- **Why:** Models without transport outputs must remain valid in a mixed benchmark.
+
+### TC01c — test_unet_wrappers_preserve_transport_defaults
+
+This test aims to verify that load_experiment_config retains transport defaults when LSNO or LFNO uses a U-Net enhancement.
+
+Method: `TransportConfigurationTests.test_unet_wrappers_preserve_transport_defaults`.
+
+- **Given:** Each transport family requests either the u or iu wrapper.
+- **When:** Resolve each JSON request without constructing its network.
+- **Expect:** Every wrapper retains alignment 0.2 and velocity 0.001.
+- **Why:** A core enhancement does not remove the outer transport map or its penalties.
+
+### TC01d — test_alignment_override_keeps_velocity_default
+
+This test aims to verify that load_experiment_config honors an alignment override independently of velocity.
+
+Method: `TransportConfigurationTests.test_alignment_override_keeps_velocity_default`.
+
+- **Given:** An LSNO request sets alignment_weight to 0.7 and omits velocity_weight.
+- **When:** Resolve the JSON training section.
+- **Expect:** Alignment is 0.7 and velocity remains 0.001.
+- **Why:** Changing one coefficient must not silently disable or alter the other penalty.
+
+### TC01e — test_velocity_override_keeps_alignment_default
+
+This test aims to verify that load_experiment_config honors a velocity override independently of alignment.
+
+Method: `TransportConfigurationTests.test_velocity_override_keeps_alignment_default`.
+
+- **Given:** An LFNO request sets velocity_weight to 0.03 and omits alignment_weight.
+- **When:** Resolve the JSON training section.
+- **Expect:** Velocity is 0.03 and alignment remains 0.2.
+- **Why:** A kinetic-penalty experiment must retain its separately configured alignment term.
+
+### TC01f — test_explicit_zero_disables_only_the_selected_penalty
+
+This test aims to verify that load_experiment_config preserves explicit zero coefficients instead of replacing them with defaults.
+
+Method: `TransportConfigurationTests.test_explicit_zero_disables_only_the_selected_penalty`.
+
+- **Given:** An LSNO request sets either alignment_weight or velocity_weight to zero.
+- **When:** Resolve the JSON training section.
+- **Expect:** That coefficient stays zero and the other keeps its documented default.
+- **Why:** Setting zero must provide an unambiguous ablation of one auxiliary term.
+
+### TC01g — test_negative_coefficients_fail
+
+This test aims to verify that load_experiment_config refuses negative transport weights.
+
+Method: `TransportConfigurationTests.test_negative_coefficients_fail`.
+
+- **Given:** An LSNO request sets either coefficient to -0.1.
+- **When:** Resolve its JSON configuration.
+- **Expect:** ValueError names the negative coefficient.
+- **Why:** A negative weight would reward alignment error or larger transport velocities.
+
+### TC01h — test_nonreal_coefficients_fail
+
+This test aims to verify that load_experiment_config refuses coefficients that are not real numbers.
+
+Method: `TransportConfigurationTests.test_nonreal_coefficients_fail`.
+
+- **Given:** Either coefficient is true, false, a numeric string, null or a list.
+- **When:** Resolve each otherwise valid LSNO JSON request.
+- **Expect:** TypeError names the offending coefficient.
+- **Why:** Boolean flags and coercible text must not silently become optimization weights.
+
+### TC01i — test_nonfinite_coefficients_fail_during_training_resolution
+
+This test aims to verify that _training_settings independently rejects nonfinite transport coefficients.
+
+Method: `TransportConfigurationTests.test_nonfinite_coefficients_fail_during_training_resolution`.
+
+- **Given:** A resolved LSNO model and either coefficient equal to NaN or positive or negative infinity.
+- **When:** Resolve the training section directly, without a JSON parser rejecting the number first.
+- **Expect:** ValueError names the nonfinite coefficient.
+- **Why:** The shared section resolver must enforce finite weights for every caller.
+
+### TC01j — test_positive_weights_require_a_lagrangian_family
+
+This test aims to verify that load_experiment_config refuses enabled transport penalties on FNO or SNO.
+
+Method: `TransportConfigurationTests.test_positive_weights_require_a_lagrangian_family`.
+
+- **Given:** Either ordinary family explicitly sets one coefficient to 0.1.
+- **When:** Resolve its JSON configuration.
+- **Expect:** ValueError reports that transport penalties require LSNO or LFNO.
+- **Why:** An unsupported auxiliary output must fail before data generation or a training batch.
+
+### TC01k — test_enabled_alignment_requires_residual_channel_mapping
+
+This test aims to verify that load_experiment_config refuses alignment without an explicit warped-channel selection.
+
+Method: `TransportConfigurationTests.test_enabled_alignment_requires_residual_channel_mapping`.
+
+- **Given:** An LSNO or LFNO request sets residual_channels to null and retains default alignment.
+- **When:** Resolve its JSON configuration.
+- **Expect:** ValueError names residual_channels.
+- **Why:** The parser must not guess which input history channels correspond to the target.
+
+### TC01l — test_velocity_only_allows_no_residual_channel_mapping
+
+This test aims to verify that load_experiment_config allows velocity regularization without a residual-field mapping.
+
+Method: `TransportConfigurationTests.test_velocity_only_allows_no_residual_channel_mapping`.
+
+- **Given:** Either transport family disables pretraining and sets residual_channels to null and alignment_weight to zero.
+- **When:** Resolve its JSON configuration.
+- **Expect:** The mapping remains None and velocity_weight remains 0.001.
+- **Why:** Penalizing the velocity field does not require selecting an input channel to compare with the target.
+
+### TC01m — test_portable_config_reloads_resolved_transport_weights
+
+This test aims to verify that saved_experiment_config preserves explicit transport coefficients when reloaded.
+
+Method: `TransportConfigurationTests.test_portable_config_reloads_resolved_transport_weights`.
+
+- **Given:** An LFNO request resolves alignment zero and velocity 0.03.
+- **When:** Save its portable configuration and load that JSON from a new directory.
+- **Expect:** The complete training section remains equal to the original resolved section.
+- **Why:** Moving a saved experiment must not replace an ablation with current default penalties.
+
+### TC01n — test_resolving_defaults_does_not_mutate_shared_training_settings
+
+This test aims to verify that _training_settings leaves a shared caller-owned section unchanged.
+
+Method: `TransportConfigurationTests.test_resolving_defaults_does_not_mutate_shared_training_settings`.
+
+- **Given:** One training dictionary is reused first for LSNO and then for FNO.
+- **When:** Resolve the dictionary against both already resolved model descriptions.
+- **Expect:** The original dictionary equals its independent copy and FNO receives two zero weights.
+- **Why:** Inserting transport defaults into shared state would contaminate later benchmark models.
+
+### TC01o — test_checked_in_benchmark_resolves_weights_for_each_model
+
+This test aims to verify that expand_benchmark assigns transport weights by model family in the checked-in matrix.
+
+Method: `TransportConfigurationTests.test_checked_in_benchmark_resolves_weights_for_each_model`.
+
+- **Given:** The all-problems benchmark mixes FNO, SNO, LSNO and LFNO with ten-frame histories.
+- **When:** Expand every configured run without generating data or constructing models.
+- **Expect:** Every LSNO/LFNO run records 0.2 and 0.001; every FNO/SNO run records two zeros.
+- **Why:** The shared benchmark training section must produce executable and explicit settings for all families.
+
+### TC01p — test_benchmark_expansion_does_not_mutate_its_shared_request
+
+This test aims to verify that expand_benchmark leaves a caller-owned benchmark request unchanged while resolving model-specific defaults.
+
+Method: `TransportConfigurationTests.test_benchmark_expansion_does_not_mutate_its_shared_request`.
+
+- **Given:** read_json returns the same checked-in request dictionary whose training section is shared across all runs.
+- **When:** Expand only its first case with this controlled reader.
+- **Expect:** The original nested request still equals its independent deep copy.
+- **Why:** Expanding one model must not rewrite weights or model parameters used by another model.
+
+### TC02a — test_real_checkpoint_records_resolved_coefficients
+
+This test aims to verify that run_training carries configured transport coefficients into real Lightning checkpoints.
+
+Method: `ConfiguredTransportRunTests.test_real_checkpoint_records_resolved_coefficients`.
+
+- **Given:** LSNO and LFNO each train one CPU epoch with default penalties and again with both weights zero.
+- **When:** Read hyper_parameters and training_configuration from each last checkpoint.
+- **Expect:** Both checkpoint sections contain 0.2/0.001 for defaults and 0/0 for the disabled runs.
+- **Why:** Reloaded models must recover the actual objective that produced their learned parameters.
+
+### TC02b — test_real_csv_total_uses_configured_coefficients
+
+This test aims to verify that run_training logs the configured weighted objective during real optimization and validation.
+
+Method: `ConfiguredTransportRunTests.test_real_csv_total_uses_configured_coefficients`.
+
+- **Given:** Completed LSNO/LFNO runs with default or disabled transport weights and separate raw CSV components.
+- **When:** Compare each observed train_loss and val_loss with task plus the two weighted auxiliary terms.
+- **Expect:** All totals agree within 2e-6 relative tolerance and 1e-7 absolute tolerance for float32 epoch reductions.
+- **Why:** Correct parser output alone would not prove that JSON coefficients reach the actual loss calculation.
+
+### TC02c — test_real_default_runs_evaluate_transport_terms
+
+This test aims to verify that default LSNO/LFNO configuration actually evaluates both auxiliary penalties.
+
+Method: `ConfiguredTransportRunTests.test_real_default_runs_evaluate_transport_terms`.
+
+- **Given:** Each default-weight model completes two training batches before validation on changing diffusion fields.
+- **When:** Read its validation alignment_loss and velocity_penalty from CSV.
+- **Expect:** Both raw terms are strictly positive for both model families.
+- **Why:** Recording nonzero coefficients must not leave an auxiliary computation disconnected from the real training path.
+
+### TC02d — test_real_zero_weight_runs_log_zero_auxiliary_terms
+
+This test aims to verify that explicit zero JSON coefficients disable the auxiliary terms in real LSNO/LFNO runs.
+
+Method: `ConfiguredTransportRunTests.test_real_zero_weight_runs_log_zero_auxiliary_terms`.
+
+- **Given:** Each transport family completes a CPU epoch with both configured weights zero.
+- **When:** Read observed train and validation component columns from CSV.
+- **Expect:** All alignment_loss and velocity_penalty entries are exactly zero.
+- **Why:** A requested transport-loss ablation must not compute or report enabled auxiliary penalties.
+
+### TC02e — test_real_run_metadata_preserves_resolved_weights
+
+This test aims to verify that run_training records resolved transport weights in its portable experiment artifacts.
+
+Method: `ConfiguredTransportRunTests.test_real_run_metadata_preserves_resolved_weights`.
+
+- **Given:** Completed default and disabled LSNO/LFNO experiments.
+- **When:** Read config.json, request.json and run.json from each output directory.
+- **Expect:** Every artifact's training section records the same requested coefficient pair.
+- **Why:** Reproducibility requires the objective settings alongside the data and model rather than only inside a checkpoint.
+
 ## test_transport_predictor.py
 
 ### V01a — test_periodic_coordinate_channels_match_rectangular_trigonometric_landmarks
@@ -8578,6 +9121,349 @@ Method: `PredictorStateAndValidationTests.test_stream_count_must_be_positive`.
 - **When:** Construct the predictor.
 - **Expect:** ValueError identifies n_streams.
 - **Why:** An empty or negative collection cannot define the requested velocity maps.
+
+## test_transport_training.py
+
+### TT01a — test_coefficients_reject_nonreal_declarations
+
+This test aims to verify that OperatorModule requires real transport coefficients.
+
+Method: `TransportTrainingTests.test_coefficients_reject_nonreal_declarations`.
+
+- **Given:** Either coefficient is a boolean, string, complex number or None.
+- **When:** Construct the adapter around a real LSNO.
+- **Expect:** TypeError names the offending coefficient.
+- **Why:** Booleans and coercible strings must not silently configure optimization.
+
+### TT01b — test_coefficients_reject_nonfinite_values
+
+This test aims to verify that OperatorModule rejects nonfinite transport coefficients.
+
+Method: `TransportTrainingTests.test_coefficients_reject_nonfinite_values`.
+
+- **Given:** Either coefficient is NaN or either infinity.
+- **When:** Construct the adapter.
+- **Expect:** ValueError names the coefficient and its finite requirement.
+- **Why:** A nonfinite coefficient invalidates every weighted loss and saved setting.
+
+### TT01c — test_coefficients_reject_negative_values
+
+This test aims to verify that OperatorModule rejects negative transport coefficients.
+
+Method: `TransportTrainingTests.test_coefficients_reject_negative_values`.
+
+- **Given:** Either coefficient is -0.1.
+- **When:** Construct the adapter.
+- **Expect:** ValueError names the nonnegative coefficient requirement.
+- **Why:** A negative penalty would reward the error or velocity magnitude it describes.
+
+### TT01d — test_enabled_penalties_reject_plain_spectral_models
+
+This test aims to verify that OperatorModule requires transport diagnostics for enabled penalties.
+
+Method: `TransportTrainingTests.test_enabled_penalties_reject_plain_spectral_models`.
+
+- **Given:** Plain FNO and SNO models with either transport coefficient positive.
+- **When:** Construct the adapter.
+- **Expect:** ValueError requires LSNO or LFNO.
+- **Why:** Spectral prediction alone does not define warped fields or map velocities.
+
+### TT01e — test_alignment_requires_explicit_residual_channels
+
+This test aims to verify that OperatorModule refuses alignment without an output-to-input mapping.
+
+Method: `TransportTrainingTests.test_alignment_requires_explicit_residual_channels`.
+
+- **Given:** LSNO or LFNO constructed with residual_channels=None.
+- **When:** Enable alignment_weight=0.2.
+- **Expect:** ValueError identifies residual_channels.
+- **Why:** Choosing the final history channels would guess an undeclared scientific layout.
+
+### TT01f — test_velocity_penalty_does_not_require_a_residual
+
+This test aims to verify that OperatorModule permits velocity regularization without residual channels.
+
+Method: `TransportTrainingTests.test_velocity_penalty_does_not_require_a_residual`.
+
+- **Given:** LSNO and LFNO with residual_channels=None and positive velocity_weight.
+- **When:** Evaluate the real initialized model on nonzero input and unit targets.
+- **Expect:** Finite total loss and a zero initial velocity penalty.
+- **Why:** Kinetic regularization depends on predicted maps, not an output-to-input skip.
+
+### TT01g — test_velocity_values_must_be_tensors
+
+This test aims to verify that _velocity_penalty rejects nontensor diagnostics.
+
+Method: `TransportTrainingTests.test_velocity_values_must_be_tensors`.
+
+- **Given:** None, a scalar or a nested list as velocities.
+- **When:** Evaluate the velocity reduction against a valid target.
+- **Expect:** TypeError identifies velocities as a PyTorch tensor requirement.
+- **Why:** Converting caller diagnostics would hide a broken differentiable model contract.
+
+### TT01h — test_velocity_axes_require_nonempty_streams_and_two_components
+
+This test aims to verify that _velocity_penalty requires the declared BK2HW axes.
+
+Method: `TransportTrainingTests.test_velocity_axes_require_nonempty_streams_and_two_components`.
+
+- **Given:** A rank-four tensor, zero streams or three vector components.
+- **When:** Evaluate the velocity reduction.
+- **Expect:** ValueError identifies the velocity shape contract.
+- **Why:** Misinterpreting streams as components changes the mathematical reduction.
+
+### TT01i — test_velocity_batch_and_spatial_axes_must_match_targets
+
+This test aims to verify that _velocity_penalty rejects diagnostics for another batch or grid.
+
+Method: `TransportTrainingTests.test_velocity_batch_and_spatial_axes_must_match_targets`.
+
+- **Given:** Velocities with a different batch count, height or width from targets.
+- **When:** Evaluate the reduction.
+- **Expect:** ValueError requires matching batch and spatial shapes.
+- **Why:** A valid scalar reduction alone cannot establish correspondence to this supervised batch.
+
+### TT01j — test_velocity_dtype_must_be_float32
+
+This test aims to verify that _velocity_penalty requires float32 model diagnostics.
+
+Method: `TransportTrainingTests.test_velocity_dtype_must_be_float32`.
+
+- **Given:** Float64, float16, integer or complex velocities of valid shape.
+- **When:** Evaluate the reduction.
+- **Expect:** TypeError identifies the float32 requirement.
+- **Why:** Silent precision conversion would conceal an unsupported model execution mode.
+
+### TT01k — test_velocity_device_is_checked_before_reading_values
+
+This test aims to verify that _velocity_penalty rejects device mismatch before reducing diagnostics.
+
+Method: `TransportTrainingTests.test_velocity_device_is_checked_before_reading_values`.
+
+- **Given:** Metadata-only velocities on meta and ordinary CPU targets.
+- **When:** Evaluate the reduction.
+- **Expect:** ValueError explicitly identifies the same-device requirement.
+- **Why:** Reading values from meta would raise an unrelated error instead of the contract failure.
+
+### TT01l — test_velocity_values_must_be_finite
+
+This test aims to verify that _velocity_penalty rejects nonfinite individual velocities.
+
+Method: `TransportTrainingTests.test_velocity_values_must_be_finite`.
+
+- **Given:** One velocity component replaced by NaN or either infinity.
+- **When:** Evaluate the reduction.
+- **Expect:** ValueError names finite velocities.
+- **Why:** A nonfinite map value must not silently propagate into optimization or logging.
+
+### TT01m — test_velocity_penalty_must_fit_float32
+
+This test aims to verify that _velocity_penalty rejects an unrepresentable training scalar.
+
+Method: `TransportTrainingTests.test_velocity_penalty_must_fit_float32`.
+
+- **Given:** Finite velocities uniformly equal to 1e20.
+- **When:** Reduce their squares and return float32.
+- **Expect:** ValueError names a nonfinite velocity penalty.
+- **Why:** Finite inputs can still produce a squared objective outside output precision.
+
+### TT01n — test_weighted_total_must_fit_float32
+
+This test aims to verify that OperatorModule rejects overflow introduced by penalty weighting.
+
+Method: `TransportTrainingTests.test_weighted_total_must_fit_float32`.
+
+- **Given:** Finite unit velocities and a finite velocity coefficient of 1e39.
+- **When:** Combine their finite raw penalty with a finite task loss.
+- **Expect:** ValueError identifies a nonfinite total loss.
+- **Why:** Checking each raw component does not establish that its weighted sum is representable.
+
+### TT02a — test_weighted_total_and_raw_logs_match_independent_arithmetic
+
+This test aims to verify that OperatorModule logs raw components and their weighted total separately.
+
+Method: `TransportTrainingTests.test_weighted_total_and_raw_logs_match_independent_arithmetic`.
+
+- **Given:** Task MSE=4, alignment MSE=5, stream penalty=51, and coefficients 0.5 and 0.2.
+- **When:** Execute training and validation steps while capturing log calls.
+- **Expect:** Total 16.7 and raw logs 4, 5 and 51, with epoch/sample/distributed aggregation flags.
+- **Why:** Raw diagnostics and weighted optimization must remain distinguishable in both stages.
+
+### TT02b — test_alignment_uses_the_selected_supervised_loss
+
+This test aims to verify that OperatorModule applies the chosen field objective to alignment.
+
+Method: `TransportTrainingTests.test_alignment_uses_the_selected_supervised_loss`.
+
+- **Given:** Unit targets, prediction 3, and selected warped values 2 and 4.
+- **When:** Evaluate MSE, MAE and relative L2 with alignment coefficient 0.5.
+- **Expect:** Task/alignment pairs (4,5), (2,2) and (2,sqrt(5)), within float32 rounding.
+- **Why:** Alignment must not silently remain MSE when task training selects another norm.
+
+### TT02c — test_alignment_respects_ordered_nonlast_channel_mapping
+
+This test aims to verify that OperatorModule selects ordered explicit channels for alignment.
+
+Method: `TransportTrainingTests.test_alignment_respects_ordered_nonlast_channel_mapping`.
+
+- **Given:** Mapping (1,0), warped channels (2,4,99), and targets (4,2).
+- **When:** Evaluate the alignment term.
+- **Expect:** Exactly zero alignment loss for either Lagrangian family.
+- **Why:** Selecting final channels or discarding mapping order would produce a nonzero error.
+
+### TT02d — test_repeated_alignment_channels_accumulate_their_gradients
+
+This test aims to verify that OperatorModule retains repeated explicit channel contributions.
+
+Method: `TransportTrainingTests.test_repeated_alignment_channels_accumulate_their_gradients`.
+
+- **Given:** Mapping (0,0), warped channel zero=2, targets (0,1), and alignment weight 0.5.
+- **When:** Backpropagate the total with an exact task prediction.
+- **Expect:** Warped gradient (1.5,0,0) exactly.
+- **Why:** Selecting the same scientific channel twice must accumulate both analytical MSE derivatives.
+
+### TT02e — test_velocity_sum_and_weighted_gradient_match_manual_derivative
+
+This test aims to verify that OperatorModule sums stream means without averaging the stream count.
+
+Method: `TransportTrainingTests.test_velocity_sum_and_weighted_gradient_match_manual_derivative`.
+
+- **Given:** BK2HW velocities 1 through 8 with B=K=2, H=W=1 and velocity weight 0.2.
+- **When:** Evaluate and differentiate the total with an exact task prediction.
+- **Expect:** Raw penalty 16.5+34.5=51 and gradient v/10 within float32 rounding.
+- **Why:** A global tensor mean divides value and derivative by an unintended extra factor of two.
+
+### TT02f — test_zero_weights_preserve_the_exact_supervised_path
+
+This test aims to verify that OperatorModule leaves prediction loss and gradients unchanged at zero weights.
+
+Method: `TransportTrainingTests.test_zero_weights_preserve_the_exact_supervised_path`.
+
+- **Given:** Both default coefficients zero and a trainable prediction filled with three against unit targets.
+- **When:** Evaluate and differentiate with an ordinary tensor-only model forward.
+- **Expect:** Exact MSE=4, gradient=1 per entry, and both disabled terms exactly zero.
+- **Why:** Opting out must preserve supervised optimization without requesting unavailable auxiliaries.
+
+### TT02g — test_each_enabled_term_requires_only_its_own_diagnostic
+
+This test aims to verify that OperatorModule skips diagnostics belonging to disabled penalties.
+
+Method: `TransportTrainingTests.test_each_enabled_term_requires_only_its_own_diagnostic`.
+
+- **Given:** An alignment-only aux dictionary or a velocity-only aux dictionary.
+- **When:** Evaluate with only the corresponding coefficient enabled.
+- **Expect:** Finite total and exactly zero for the absent disabled component.
+- **Why:** A zero coefficient must disable computation rather than multiply a potentially invalid result by zero.
+
+### TT02h — test_velocity_mean_avoids_intermediate_square_overflow
+
+This test aims to verify that _velocity_penalty reduces large finite values before its float32 result.
+
+Method: `TransportTrainingTests.test_velocity_mean_avoids_intermediate_square_overflow`.
+
+- **Given:** One component of 1e20 among 100 entries, with all remaining velocities zero.
+- **When:** Compute the single-stream mean square.
+- **Expect:** A finite penalty near 1e38 within 2e-6 relative input-rounding tolerance.
+- **Why:** Squaring directly in float32 overflows although the final mean is representable.
+
+### TT02i — test_enabled_penalties_share_one_model_forward
+
+This test aims to verify that OperatorModule obtains all active terms from one diagnostic forward.
+
+Method: `TransportTrainingTests.test_enabled_penalties_share_one_model_forward`.
+
+- **Given:** Both transport coefficients positive and a prescribed prediction with both auxiliaries.
+- **When:** Evaluate all loss terms.
+- **Expect:** Exactly one model call with the original input and return_aux=True.
+- **Why:** Repeated forwards waste transport computation and could optimize inconsistent predictions.
+
+### TT03a — test_alignment_trains_real_lsno_and_lfno_predictors
+
+This test aims to verify that alignment retains the real transport predictor's gradient path.
+
+Method: `TransportTrainingTests.test_alignment_trains_real_lsno_and_lfno_predictors`.
+
+- **Given:** Initialized LSNO and LFNO, nonconstant input, and spatially shifted selected-channel targets.
+- **When:** Backpropagate each raw alignment loss.
+- **Expect:** Finite nonzero gradient on the predictor's final projection weight.
+- **Why:** Correct scalar arithmetic is insufficient if sampling or diagnostics detach the learned map.
+
+### TT03b — test_velocity_penalty_trains_real_lsno_and_lfno_predictors
+
+This test aims to verify that the kinetic penalty retains the real velocity predictor's learning path.
+
+Method: `TransportTrainingTests.test_velocity_penalty_trains_real_lsno_and_lfno_predictors`.
+
+- **Given:** LSNO and LFNO with activated predictor output projections and nonconstant input.
+- **When:** Backpropagate the raw velocity penalty.
+- **Expect:** Finite nonzero gradient on each predictor's final projection weight.
+- **Why:** Zero-initialized velocities have zero quadratic gradient, so an activated map is needed to test connectivity.
+
+### TT03c — test_transport_terms_do_not_train_correction_parameters
+
+This test aims to verify that auxiliary transport objectives exclude the correction network.
+
+Method: `TransportTrainingTests.test_transport_terms_do_not_train_correction_parameters`.
+
+- **Given:** Real LSNO and LFNO with both transport penalties enabled and an activated predictor.
+- **When:** Backpropagate the sum of raw alignment and velocity terms alone.
+- **Expect:** Every correction parameter has no gradient.
+- **Why:** Transport diagnostics must not accidentally include the final corrected prediction.
+
+### TT03d — test_inference_keeps_the_ordinary_tensor_forward
+
+This test aims to verify that configured transport penalties do not alter inference.
+
+Method: `TransportTrainingTests.test_inference_keeps_the_ordinary_tensor_forward`.
+
+- **Given:** Real LSNO and LFNO adapters with both coefficients positive.
+- **When:** Call module(inputs) while observing the real model forward.
+- **Expect:** One ordinary input-only call and exactly the model's tensor prediction.
+- **Why:** Training configuration must not change the public inference return type or request diagnostics.
+
+### TT03e — test_checkpoint_restores_coefficients_and_loss_terms
+
+This test aims to verify that Lightning checkpoint loading restores the configured transport objective.
+
+Method: `TransportTrainingTests.test_checkpoint_restores_coefficients_and_loss_terms`.
+
+- **Given:** An activated LFNO with MAE, alignment weight 0.3 and velocity weight 0.02.
+- **When:** Serialize its checkpoint and load it with a freshly constructed matching model.
+- **Expect:** Both coefficients and every computed loss term match exactly on CPU.
+- **Why:** Restored weights alone do not reproduce training when auxiliary coefficients are lost.
+
+### TT03f — test_checkpoint_rejects_changed_transport_coefficients
+
+This test aims to verify that Lightning load-time overrides cannot change transport coefficients silently.
+
+Method: `TransportTrainingTests.test_checkpoint_rejects_changed_transport_coefficients`.
+
+- **Given:** A checkpoint with alignment weight 0.3 and velocity weight 0.02.
+- **When:** Load it while overriding either coefficient with 0.4.
+- **Expect:** ValueError names the mismatching coefficient.
+- **Why:** Lightning merges hyperparameter overrides before the hook, so the independent saved configuration must protect the objective.
+
+### TT03g — test_checkpoint_rejects_missing_transport_coefficients
+
+This test aims to verify that OperatorModule does not infer missing saved transport coefficients.
+
+Method: `TransportTrainingTests.test_checkpoint_rejects_missing_transport_coefficients`.
+
+- **Given:** A saved zero-weight training configuration with either coefficient removed.
+- **When:** Invoke the checkpoint-load validation hook.
+- **Expect:** ValueError names the missing coefficient.
+- **Why:** Missing provenance must not silently become an assumed zero penalty during resume.
+
+### TT03h — test_lightning_csv_persists_separate_transport_components
+
+This test aims to verify that Lightning writes each configured objective component to its CSV log.
+
+Method: `TransportTrainingTests.test_lightning_csv_persists_separate_transport_components`.
+
+- **Given:** Real LSNO and LFNO with active predictors, both coefficients positive and one train/validation batch.
+- **When:** Fit one CPU epoch using CSVLogger and read its persisted metrics.
+- **Expect:** Nonzero raw task, alignment and velocity columns for both stages, with total equal to their weighted sum within float32 rounding.
+- **Why:** Mock log calls alone do not establish that Lightning aggregates and persists separately inspectable losses.
 
 ## test_unet.py
 
@@ -9451,3 +10337,4918 @@ Method: `PlotContractTests.test_original_spatial_size_is_required_explicitly`.
 - **When:** Request a figure.
 - **Expect:** TypeError identifies the missing size argument.
 - **Why:** The same stored width can represent an odd or even original grid with different Nyquist behavior.
+
+## test_pretraining_configuration.py
+
+### PC01a — test_lagrangian_default_is_one_tenth_of_joint_epochs
+
+This test aims to verify that load_experiment_config assigns additional transport epochs from the joint budget.
+
+Method: `PretrainingConfigurationTests.test_lagrangian_default_is_one_tenth_of_joint_epochs`.
+
+- **Given:** LSNO and LFNO each request 100 joint epochs without a pretraining section.
+- **When:** Resolve each experiment configuration.
+- **Expect:** pretraining.epochs is ten and trainer.max_epochs remains 100.
+- **Why:** The warmup must add training time instead of silently consuming the joint-training budget.
+
+### PC01b — test_default_epoch_count_rounds_down_with_minimum_one
+
+This test aims to verify that load_experiment_config rounds the default warmup budget down with a minimum of one.
+
+Method: `PretrainingConfigurationTests.test_default_epoch_count_rounds_down_with_minimum_one`.
+
+- **Given:** LFNO joint budgets of one, nine, nineteen and twenty epochs.
+- **When:** Resolve each request without an explicit pretraining budget.
+- **Expect:** Pretraining budgets are one, one, one and two respectively.
+- **Why:** Small experiments still need a warmup while fractional epochs cannot be executed.
+
+### PC01c — test_nonlagrangian_default_disables_pretraining
+
+This test aims to verify that load_experiment_config skips transport warmup for ordinary spectral models.
+
+Method: `PretrainingConfigurationTests.test_nonlagrangian_default_disables_pretraining`.
+
+- **Given:** FNO and SNO requests omit the pretraining section.
+- **When:** Resolve each experiment.
+- **Expect:** pretraining.epochs is zero.
+- **Why:** Networks without a transport predictor cannot execute a transport-only stage.
+
+### PC01d — test_explicit_epoch_count_overrides_default
+
+This test aims to verify that load_experiment_config preserves a requested warmup length including zero.
+
+Method: `PretrainingConfigurationTests.test_explicit_epoch_count_overrides_default`.
+
+- **Given:** LSNO requests pretraining.epochs equal to zero or seven with 100 joint epochs.
+- **When:** Resolve both configurations.
+- **Expect:** Each explicit value remains unchanged.
+- **Why:** Zero is an intentional ablation and a positive override must not be replaced by a default.
+
+### PC01e — test_epoch_count_requires_a_python_integer
+
+This test aims to verify that _pretraining_settings rejects noninteger warmup lengths.
+
+Method: `PretrainingConfigurationTests.test_epoch_count_requires_a_python_integer`.
+
+- **Given:** A resolved LFNO model and epochs true, false, 1.0, a numeric string, null or a NumPy integer.
+- **When:** Resolve each pretraining section directly.
+- **Expect:** TypeError names pretraining.epochs.
+- **Why:** Coercion must not turn flags, fractions or external scalar types into training duration.
+
+### PC01f — test_negative_epoch_count_is_rejected
+
+This test aims to verify that load_experiment_config refuses a negative warmup duration.
+
+Method: `PretrainingConfigurationTests.test_negative_epoch_count_is_rejected`.
+
+- **Given:** An LFNO request declares pretraining.epochs=-1.
+- **When:** Resolve the JSON request.
+- **Expect:** ValueError names pretraining.epochs.
+- **Why:** A negative duration must not silently disable a requested training stage.
+
+### PC01g — test_positive_budget_requires_a_lagrangian_model
+
+This test aims to verify that load_experiment_config refuses enabled transport warmup on FNO or SNO.
+
+Method: `PretrainingConfigurationTests.test_positive_budget_requires_a_lagrangian_model`.
+
+- **Given:** Either ordinary spectral family explicitly requests one pretraining epoch.
+- **When:** Resolve its configuration.
+- **Expect:** ValueError states that pretraining.epochs requires lsno or lfno.
+- **Why:** Unsupported stages must fail before expensive generation or model allocation.
+
+### PC01h — test_enabled_pretraining_requires_residual_mapping
+
+This test aims to verify that load_experiment_config requires an explicit target-channel mapping for transport warmup.
+
+Method: `PretrainingConfigurationTests.test_enabled_pretraining_requires_residual_mapping`.
+
+- **Given:** LSNO or LFNO disables joint alignment and sets residual_channels to null.
+- **When:** Resolve its default enabled pretraining stage.
+- **Expect:** ValueError identifies pretraining.epochs and residual_channels.
+- **Why:** The transport-only target cannot be inferred safely from history channel counts.
+
+### PC01i — test_unknown_pretraining_keys_are_rejected
+
+This test aims to verify that load_experiment_config rejects undeclared warmup settings.
+
+Method: `PretrainingConfigurationTests.test_unknown_pretraining_keys_are_rejected`.
+
+- **Given:** The pretraining object adds lr, loss, velocity_weight, optimizer or a misspelled epohs key.
+- **When:** Resolve each otherwise valid LSNO request.
+- **Expect:** ValueError names the unknown pretraining setting.
+- **Why:** Learning rate, task loss and velocity weight must have one authoritative training declaration.
+
+### PC01j — test_pretraining_section_requires_an_object
+
+This test aims to verify that load_experiment_config rejects nonobject pretraining declarations.
+
+Method: `PretrainingConfigurationTests.test_pretraining_section_requires_an_object`.
+
+- **Given:** The pretraining section is null, a list, a number or a boolean.
+- **When:** Resolve each JSON request.
+- **Expect:** TypeError names the pretraining object contract.
+- **Why:** A malformed section must not be silently interpreted as disabled or default pretraining.
+
+### PC01k — test_pretraining_resolution_does_not_mutate_caller
+
+This test aims to verify that _pretraining_settings owns its resolved epoch declaration.
+
+Method: `PretrainingConfigurationTests.test_pretraining_resolution_does_not_mutate_caller`.
+
+- **Given:** A caller-owned empty pretraining dictionary and a resolved LSNO request.
+- **When:** Resolve the dictionary and then change the returned epoch count.
+- **Expect:** The original caller dictionary remains empty.
+- **Why:** Defaults for one benchmark model must not leak through shared configuration containers.
+
+### PC01l — test_saved_config_preserves_explicit_pretraining_budget
+
+This test aims to verify that saved_experiment_config retains the resolved warmup budget after relocation.
+
+Method: `PretrainingConfigurationTests.test_saved_config_preserves_explicit_pretraining_budget`.
+
+- **Given:** An LFNO request resolves seven pretraining epochs.
+- **When:** Save its portable configuration into another directory and reload it.
+- **Expect:** The pretraining section still contains exactly epochs seven.
+- **Why:** Replaying an artifact must not substitute a future default training duration.
+
+### PC01m — test_diffusion_example_has_a_complete_ten_frame_pair
+
+This test aims to verify that the checked-in diffusion example consistently requests a ten-frame history.
+
+Method: `PretrainingConfigurationTests.test_diffusion_example_has_a_complete_ten_frame_pair`.
+
+- **Given:** The example declares a scalar generated trajectory and an FNO input shape.
+- **When:** Resolve the example configuration and inspect its generation and model dimensions.
+- **Expect:** History and input channels are ten, the target has one channel, and twelve frames leave two complete pairs per trajectory.
+- **Why:** Changing a history default must not leave the runnable example with incompatible channels or no target frame.
+
+### PC01n — test_unet_enhancements_keep_transport_pretraining_enabled
+
+This test aims to verify that load_experiment_config retains transport warmup for U-Net enhanced Lagrangian models.
+
+Method: `PretrainingConfigurationTests.test_unet_enhancements_keep_transport_pretraining_enabled`.
+
+- **Given:** LSNO and LFNO each request either a u or iu enhancement and 100 joint epochs.
+- **When:** Resolve each model request without an explicit pretraining section.
+- **Expect:** All four models receive ten pretraining epochs.
+- **Why:** Enhancing the correction core must not remove the separate transport predictor's warmup.
+
+### PC01o — test_benchmark_resolves_pretraining_by_model_family
+
+This test aims to verify that expand_benchmark resolves the declared warmup defaults for each model family.
+
+Method: `PretrainingConfigurationTests.test_benchmark_resolves_pretraining_by_model_family`.
+
+- **Given:** The checked-in benchmark has an empty pretraining section, four model families and 500 joint epochs.
+- **When:** Expand its first scientific case without constructing models or data.
+- **Expect:** Every LSNO/LFNO run has fifty pretraining epochs and every FNO/SNO run has zero.
+- **Why:** A shared campaign setting must not apply an unsupported transport stage to ordinary spectral models.
+
+## test_pretraining_module.py
+
+### PTP01a — test_defaults_save_the_explicit_pretraining_recipe
+
+This test aims to verify that TransportPretrainingModule records its default recipe.
+
+Method: `PretrainingModuleTests.test_defaults_save_the_explicit_pretraining_recipe`.
+
+- **Given:** A valid LSNO without optional adapter arguments.
+- **When:** Construct TransportPretrainingModule and inspect its saved hyperparameters.
+- **Expect:** loss='mse', lr=0.001 and velocity_weight=0.001, without a joint alignment coefficient.
+- **Why:** A recorded default must unambiguously describe the stage that produced the predictor.
+
+### PTP01b — test_pretraining_rejects_a_model_without_transport
+
+This test aims to verify that transport pretraining requires a Lagrangian model.
+
+Method: `PretrainingModuleTests.test_pretraining_rejects_a_model_without_transport`.
+
+- **Given:** A plain FNO with trainable float32 parameters.
+- **When:** Construct TransportPretrainingModule.
+- **Expect:** ValueError requires LSNO or LFNO.
+- **Why:** A correction-only model has no transport predictor to pretrain.
+
+### PTP01c — test_pretraining_requires_explicit_selected_channels
+
+This test aims to verify that pretraining requires a declared supervised input frame.
+
+Method: `PretrainingModuleTests.test_pretraining_requires_explicit_selected_channels`.
+
+- **Given:** LSNO or LFNO configured with residual_channels=None.
+- **When:** Construct TransportPretrainingModule, even with zero velocity weight.
+- **Expect:** ValueError identifies explicit residual_channels.
+- **Why:** The stage must not guess which packed channels represent the latest field.
+
+### PTP01d — test_pretraining_requires_a_trainable_predictor
+
+This test aims to verify that pretraining rejects an entirely frozen predictor.
+
+Method: `PretrainingModuleTests.test_pretraining_requires_a_trainable_predictor`.
+
+- **Given:** An LSNO whose predictor parameters are frozen while its core remains trainable.
+- **When:** Construct TransportPretrainingModule.
+- **Expect:** ValueError names the trainable predictor requirement.
+- **Why:** Trainable correction parameters cannot supply a learning path for this stage.
+
+### PTP01e — test_construction_preserves_model_modes_and_gradient_flags
+
+This test aims to verify that constructing the adapter preserves model training state.
+
+Method: `PretrainingModuleTests.test_construction_preserves_model_modes_and_gradient_flags`.
+
+- **Given:** An evaluation-mode model with one predictor parameter and its entire core frozen.
+- **When:** Retain that model in TransportPretrainingModule.
+- **Expect:** The same object, each module mode and every parameter requires_grad flag are unchanged.
+- **Why:** The orchestration layer owns temporary stage freezing and must be able to restore the caller's state.
+
+### PTP01f — test_numeric_settings_reject_nonreal_values
+
+This test aims to verify that pretraining settings reject nonreal declarations.
+
+Method: `PretrainingModuleTests.test_numeric_settings_reject_nonreal_values`.
+
+- **Given:** Either lr or velocity_weight set to True, a string, None or a complex value.
+- **When:** Construct the adapter.
+- **Expect:** TypeError names the offending setting.
+- **Why:** Numeric-looking values must not silently configure optimization through coercion.
+
+### PTP01g — test_numeric_settings_reject_nonfinite_values
+
+This test aims to verify that pretraining settings require finite numbers.
+
+Method: `PretrainingModuleTests.test_numeric_settings_reject_nonfinite_values`.
+
+- **Given:** Either lr or velocity_weight set to NaN or either infinity.
+- **When:** Construct the adapter.
+- **Expect:** ValueError names the setting and its finite requirement.
+- **Why:** A nonfinite recipe cannot produce a valid optimizer step or weighted objective.
+
+### PTP01h — test_learning_rate_must_be_positive
+
+This test aims to verify that pretraining rejects nonpositive learning rates.
+
+Method: `PretrainingModuleTests.test_learning_rate_must_be_positive`.
+
+- **Given:** lr equal to zero or -0.001.
+- **When:** Construct the adapter.
+- **Expect:** ValueError requires positive lr.
+- **Why:** A configured training stage must not silently perform no updates or reverse the optimizer direction.
+
+### PTP01i — test_velocity_weight_cannot_be_negative
+
+This test aims to verify that pretraining rejects a negative velocity coefficient.
+
+Method: `PretrainingModuleTests.test_velocity_weight_cannot_be_negative`.
+
+- **Given:** velocity_weight=-0.001.
+- **When:** Construct the adapter.
+- **Expect:** ValueError requires a nonnegative velocity_weight.
+- **Why:** A negative value would reward larger transport velocities.
+
+### PTP02a — test_field_coefficient_is_one_and_velocity_streams_are_summed
+
+This test aims to verify that pretraining uses its explicit weighted objective.
+
+Method: `PretrainingModuleTests.test_field_coefficient_is_one_and_velocity_streams_are_summed`.
+
+- **Given:** Two scalar predictions equal to three, unit targets and two velocity streams containing values one through eight.
+- **When:** Compute losses with velocity_weight=0.001.
+- **Expect:** Alignment loss four, raw velocity penalty 51 and total 4.051 within 1e-6 float32 rounding.
+- **Why:** Pretraining uses a field coefficient of one, not joint training's 0.2, and sums rather than averages stream penalties.
+
+### PTP02b — test_pretraining_uses_the_selected_field_objective
+
+This test aims to verify that pretraining honors the selected field-loss reduction.
+
+Method: `PretrainingModuleTests.test_pretraining_uses_the_selected_field_objective`.
+
+- **Given:** Predictions three and targets one with velocity regularization disabled.
+- **When:** Select MSE, MAE or relative L2.
+- **Expect:** Total losses four, two and two respectively.
+- **Why:** Transport initialization must use the configured supervised objective instead of a hard-coded MSE.
+
+### PTP02c — test_loss_gradients_include_both_enabled_terms
+
+This test aims to verify that both pretraining terms retain the declared gradients.
+
+Method: `PretrainingModuleTests.test_loss_gradients_include_both_enabled_terms`.
+
+- **Given:** Leaf predictions three, unit targets and leaf velocities one through eight with coefficient 0.001.
+- **When:** Backpropagate the total objective.
+- **Expect:** Each prediction derivative is two; each velocity derivative equals 0.0005 times its value within float32 rounding.
+- **Why:** Correct scalar logs alone would not reveal accidentally detached penalties or wrong stream normalization during learning.
+
+### PTP02d — test_zero_weight_skips_velocity_diagnostics
+
+This test aims to verify that zero velocity weight avoids reading velocity diagnostics.
+
+Method: `PretrainingModuleTests.test_zero_weight_skips_velocity_diagnostics`.
+
+- **Given:** A transport response with no velocities entry and velocity_weight=0.
+- **When:** Compute the pretraining losses.
+- **Expect:** The total is the exact alignment tensor and the raw velocity penalty is zero.
+- **Why:** Disabled terms must not create unnecessary numerical failures or suggest a measured diagnostic.
+
+### PTP02e — test_pretraining_never_calls_the_complete_model_forward
+
+This test aims to verify that pretraining bypasses joint prediction and correction.
+
+Method: `PretrainingModuleTests.test_pretraining_never_calls_the_complete_model_forward`.
+
+- **Given:** LSNO and LFNO whose complete forward and correction forward deliberately raise AssertionError.
+- **When:** Evaluate _loss_terms on real ten-frame histories.
+- **Expect:** A finite loss without either poisoned method being called.
+- **Why:** Pretraining must not spend work on a discarded correction or update that network's buffers.
+
+### PTP02f — test_training_step_evaluates_transport_once
+
+This test aims to verify that each pretraining step computes one transport prediction.
+
+Method: `PretrainingModuleTests.test_training_step_evaluates_transport_once`.
+
+- **Given:** A counted transport method returning controlled predictions and velocities.
+- **When:** Run training_step with logging replaced by a recorder.
+- **Expect:** Exactly one transport call with the batch inputs.
+- **Why:** Separate component logging must not duplicate the expensive flow computation.
+
+### PTP02g — test_training_logs_raw_components_and_weighted_total_separately
+
+This test aims to verify that pretraining logs separate sample-weighted loss components.
+
+Method: `PretrainingModuleTests.test_training_logs_raw_components_and_weighted_total_separately`.
+
+- **Given:** Two examples with alignment four, raw velocity 51 and coefficient 0.001.
+- **When:** Capture calls to log during training_step.
+- **Expect:** Only train_loss=4.051, train_alignment_loss=4 and train_velocity_penalty=51, all epoch-only, synchronized and weighted by batch_size=2.
+- **Why:** Auditing coefficients and unequal final batches requires raw terms and an explicitly weighted total.
+
+### PTP02h — test_total_rejects_float32_overflow
+
+This test aims to verify that pretraining rejects an unrepresentable total loss.
+
+Method: `PretrainingModuleTests.test_total_rejects_float32_overflow`.
+
+- **Given:** Finite predictions and velocities with velocity_weight=1e38.
+- **When:** Combine the field loss with raw velocity penalty 51.
+- **Expect:** ValueError identifies nonfinite pretraining loss.
+- **Why:** A finite configuration and finite components do not guarantee a finite float32 weighted sum.
+
+### PTP02i — test_forward_returns_the_transport_prediction
+
+This test aims to verify that pretraining forward returns only selected transported fields.
+
+Method: `PretrainingModuleTests.test_forward_returns_the_transport_prediction`.
+
+- **Given:** A transport method returning a known prediction and auxiliary dictionary.
+- **When:** Call the adapter directly on input fields.
+- **Expect:** The exact prediction tensor, with one transport call and no auxiliary tuple.
+- **Why:** Forward inference for this stage must expose the trained transport output rather than joint correction.
+
+### PTP02j — test_training_rejects_malformed_batch_pairs_before_transport
+
+This test aims to verify that pretraining validates the explicit batch-pair structure.
+
+Method: `PretrainingModuleTests.test_training_rejects_malformed_batch_pairs_before_transport`.
+
+- **Given:** A bare tensor, a one-item tuple or a three-item tuple instead of an input/target pair.
+- **When:** Call training_step with the transport method deliberately poisoned.
+- **Expect:** ValueError identifies the batch pair before any model computation.
+- **Why:** The pretraining path must retain supervised training's data-contract guard.
+
+### PTP03a — test_optimizer_contains_only_predictor_parameters
+
+This test aims to verify that pretraining Adam owns only transport predictor parameters.
+
+Method: `PretrainingModuleTests.test_optimizer_contains_only_predictor_parameters`.
+
+- **Given:** LSNO and LFNO with trainable predictor and correction parameters.
+- **When:** Call configure_optimizers.
+- **Expect:** Optimizer parameter identities exactly equal predictor parameter identities and exclude every core parameter.
+- **Why:** Parameter selection must protect the correction core even before distributed orchestration freezes it.
+
+### PTP03b — test_optimizer_uses_fixed_rate_adam_without_weight_decay
+
+This test aims to verify that pretraining follows its fixed-rate Adam recipe.
+
+Method: `PretrainingModuleTests.test_optimizer_uses_fixed_rate_adam_without_weight_decay`.
+
+- **Given:** lr=0.004 and a valid transport model.
+- **When:** Call configure_optimizers.
+- **Expect:** An Adam optimizer directly, with lr=0.004, weight_decay=0 and no returned scheduler.
+- **Why:** Joint AdamW or scheduling settings must not silently change the transport initialization recipe.
+
+### PTP03c — test_setup_rejects_non_float32_trainer_precision
+
+This test aims to verify that pretraining requires true float32 Lightning precision.
+
+Method: `PretrainingModuleTests.test_setup_rejects_non_float32_trainer_precision`.
+
+- **Given:** Attached trainer declarations for mixed float16 or true float64.
+- **When:** Run setup('fit').
+- **Expect:** ValueError requires precision='32-true'.
+- **Why:** The model's FFT and transport contracts have not authorized mixed or float64 execution.
+
+### PTP03d — test_epoch_start_logs_the_actual_optimizer_rate
+
+This test aims to verify that pretraining records the optimizer's current learning rate.
+
+Method: `PretrainingModuleTests.test_epoch_start_logs_the_actual_optimizer_rate`.
+
+- **Given:** An attached optimizer whose actual learning rate is 0.004.
+- **When:** Run on_train_epoch_start with log captured.
+- **Expect:** lr=0.004 logged per epoch with distributed synchronization.
+- **Why:** Saved metrics must show the optimization rate actually used by the stage.
+
+### PTP04a — test_checkpoint_records_the_pretraining_stage_and_recipe
+
+This test aims to verify that pretraining checkpoints identify their stage and recipe.
+
+Method: `PretrainingModuleTests.test_checkpoint_records_the_pretraining_stage_and_recipe`.
+
+- **Given:** Relative-L2 pretraining with lr=0.004 and velocity_weight=0.002.
+- **When:** Run on_save_checkpoint on an empty dictionary.
+- **Expect:** stage='transport_pretraining' and version-one loss, lr and velocity_weight metadata.
+- **Why:** A transport initialization checkpoint must not be mistaken for a completed joint-training model.
+
+### PTP04b — test_checkpoint_rejects_another_or_missing_stage
+
+This test aims to verify that pretraining resume rejects other checkpoint stages.
+
+Method: `PretrainingModuleTests.test_checkpoint_rejects_another_or_missing_stage`.
+
+- **Given:** Checkpoints with matching recipe but stage='joint' or no stage.
+- **When:** Run on_load_checkpoint.
+- **Expect:** ValueError requires stage='transport_pretraining'.
+- **Why:** Optimizer state from joint training cannot resume a predictor-only stage.
+
+### PTP04c — test_checkpoint_rejects_missing_configuration
+
+This test aims to verify that pretraining resume requires explicit recipe metadata.
+
+Method: `PretrainingModuleTests.test_checkpoint_rejects_missing_configuration`.
+
+- **Given:** A transport-pretraining checkpoint whose configuration is absent or a list.
+- **When:** Run on_load_checkpoint.
+- **Expect:** ValueError requires a pretraining_configuration dictionary.
+- **Why:** Resume must not infer an unknown loss or optimizer recipe from defaults.
+
+### PTP04d — test_checkpoint_rejects_unsupported_configuration_versions
+
+This test aims to verify that pretraining resume requires integer schema version one.
+
+Method: `PretrainingModuleTests.test_checkpoint_rejects_unsupported_configuration_versions`.
+
+- **Given:** Matching checkpoints with version missing, True, 1.0 or two.
+- **When:** Run on_load_checkpoint.
+- **Expect:** ValueError names version one.
+- **Why:** Similar-looking values must not bypass the explicit checkpoint schema contract.
+
+### PTP04e — test_checkpoint_rejects_changed_or_missing_recipe_settings
+
+This test aims to verify that pretraining resume rejects a changed recipe.
+
+Method: `PretrainingModuleTests.test_checkpoint_rejects_changed_or_missing_recipe_settings`.
+
+- **Given:** A checkpoint with loss, lr or velocity_weight changed or removed.
+- **When:** Run on_load_checkpoint on the original configured adapter.
+- **Expect:** ValueError names the mismatched setting.
+- **Why:** Continuing Adam state under a different objective or rate must be an explicit new stage.
+
+### PTP04f — test_matching_checkpoint_recipe_can_be_loaded
+
+This test aims to verify that an identical pretraining recipe is accepted on resume.
+
+Method: `PretrainingModuleTests.test_matching_checkpoint_recipe_can_be_loaded`.
+
+- **Given:** A checkpoint produced by an adapter and a new adapter with identical settings.
+- **When:** Run the replacement adapter's on_load_checkpoint hook.
+- **Expect:** No error and no mutation of checkpoint metadata.
+- **Why:** Strict mismatch checks must still permit an intentional continuation of the same stage.
+
+### PTP05a — test_real_cpu_training_saves_separate_loss_columns
+
+This test aims to verify that actual Lightning pretraining writes separate component metrics.
+
+Method: `PretrainingModuleTests.test_real_cpu_training_saves_separate_loss_columns`.
+
+- **Given:** A real LFNO, two ten-frame training histories, and a CPU Trainer with CSVLogger and no validation loader.
+- **When:** Fit one epoch over the supplied training loader.
+- **Expect:** CSV contains lr and the three finite train loss columns, with total equal to alignment plus 0.001 times velocity within 1e-6.
+- **Why:** Mocked log calls alone do not establish that saved experiment metrics expose the intended objective.
+
+## test_pretraining_run.py
+
+### PR01a — test_pretraining_pairs_only_use_saved_training_memberships
+
+This test aims to verify that pretraining slices only the selected fold's training trajectories.
+
+Method: `PretrainingRunTests.test_pretraining_pairs_only_use_saved_training_memberships`.
+
+- **Given:** Six twelve-frame trajectories split into two train, two validation and two test records.
+- **When:** Run LSNO and LFNO with ten-frame histories and inspect the first stage's actual pair construction.
+- **Expect:** Only the train role exists, all pair identities belong to its saved records, and none belongs to validation or test.
+- **Why:** Transport warm-up must not give the learned predictor access to held-out training windows.
+
+### PR01b — test_pretraining_visits_every_valid_history_window
+
+This test aims to verify that pretraining includes every consecutive ten-frame input and next-frame target.
+
+Method: `PretrainingRunTests.test_pretraining_visits_every_valid_history_window`.
+
+- **Given:** Two training trajectories each contain twelve saved frames.
+- **When:** Inspect the pretraining dataset's source-frame manifest.
+- **Expect:** Each trajectory supplies inputs zero through nine targeting ten and inputs one through ten targeting eleven.
+- **Why:** A fixed history length must not become one fixed window position or omit later valid observations.
+
+### PR01c — test_two_stages_generate_the_scientific_preparation_once
+
+This test aims to verify that a two-stage run creates the Datum preparation only once.
+
+Method: `PretrainingRunTests.test_two_stages_generate_the_scientific_preparation_once`.
+
+- **Given:** Missing source and output directories for an LSNO or LFNO experiment.
+- **When:** Complete two transport epochs followed by one joint epoch.
+- **Expect:** The real prepare_generated function is called exactly once per experiment.
+- **Why:** Starting a second Trainer must not reserve or regenerate an already prepared experiment.
+
+### PR01d — test_pretraining_leaves_all_correction_parameters_unchanged
+
+This test aims to verify that transport pretraining leaves the correction core's parameter values untouched.
+
+Method: `PretrainingRunTests.test_pretraining_leaves_all_correction_parameters_unchanged`.
+
+- **Given:** Independently initialized LSNO and LFNO models with the same configured seed as their runs.
+- **When:** Compare every core parameter to the saved checkpoint after two pretraining epochs.
+- **Expect:** All core parameter tensors are exactly equal to their initial values.
+- **Why:** A transport-only objective must not silently optimize or regularize the correction network.
+
+### PR01e — test_pretraining_updates_the_transport_predictor
+
+This test aims to verify that transport pretraining performs a real predictor update.
+
+Method: `PretrainingRunTests.test_pretraining_updates_the_transport_predictor`.
+
+- **Given:** LSNO and LFNO predictors initialized independently using the run's seed.
+- **When:** Compare predictor parameters with their two-epoch pretraining checkpoints.
+- **Expect:** At least one predictor parameter changes in each family.
+- **Why:** Saved stage artifacts alone would not establish that the alignment objective trains transport.
+
+### PR01f — test_joint_training_reenables_correction_updates
+
+This test aims to verify that the joint stage trains the correction core after transport warm-up.
+
+Method: `PretrainingRunTests.test_joint_training_reenables_correction_updates`.
+
+- **Given:** Completed LSNO and LFNO transport checkpoints with untouched core parameters.
+- **When:** Compare those parameters with the subsequent joint-stage checkpoints.
+- **Expect:** At least one correction parameter changes during joint training.
+- **Why:** A pretraining freeze must not accidentally disable the correction network for the full experiment.
+
+### PR01g — test_joint_optimizer_has_fresh_step_counters
+
+This test aims to verify that joint training starts a fresh optimizer after pretraining.
+
+Method: `PretrainingRunTests.test_joint_optimizer_has_fresh_step_counters`.
+
+- **Given:** Four training windows, batch size two, two pretraining epochs and one joint epoch.
+- **When:** Read Adam-family step counters from the stage checkpoints.
+- **Expect:** All pretraining states count four updates while all joint states count two updates.
+- **Why:** Reusing transport optimizer moments or counters would change the requested joint-training recipe.
+
+### PR01h — test_pretraining_metrics_contain_no_validation_scores
+
+This test aims to verify that transport pretraining records training metrics without validation selection.
+
+Method: `PretrainingRunTests.test_pretraining_metrics_contain_no_validation_scores`.
+
+- **Given:** A completed two-epoch transport stage with its own CSVLogger output.
+- **When:** Read the stage's actual CSV rows.
+- **Expect:** Two finite training losses and no column whose name begins with val_.
+- **Why:** The warm-up stage must not inspect validation losses to select its checkpoint or stop early.
+
+### PR01i — test_joint_setup_adds_validation_without_test_pairs
+
+This test aims to verify that joint training loads validation pairs only after transport pretraining finishes.
+
+Method: `PretrainingRunTests.test_joint_setup_adds_validation_without_test_pairs`.
+
+- **Given:** A two-stage run whose pair-construction calls are recorded.
+- **When:** Inspect the role sets produced by pretraining and joint setup.
+- **Expect:** The first setup has only train, and the second has train and val, with no test dataset.
+- **Why:** Both stage boundaries and final held-out exclusion must remain explicit in the data pipeline.
+
+### PR01j — test_completed_staged_run_cannot_be_overwritten
+
+This test aims to verify that run_training refuses a new launch into a completed two-stage experiment.
+
+Method: `PretrainingRunTests.test_completed_staged_run_cannot_be_overwritten`.
+
+- **Given:** A completed LSNO experiment and snapshots of every saved artifact.
+- **When:** Invoke its original input configuration again.
+- **Expect:** FileExistsError and exactly unchanged artifact bytes.
+- **Why:** Reentrant data preparation inside one fit must not permit an unrelated rerun to overwrite prior stages.
+
+### PR01k — test_zero_pretraining_epochs_skip_stage_artifacts
+
+This test aims to verify that epochs zero disables transport pretraining for a Lagrangian model.
+
+Method: `PretrainingRunTests.test_zero_pretraining_epochs_skip_stage_artifacts`.
+
+- **Given:** An LSNO experiment with pretraining.epochs set explicitly to zero.
+- **When:** Run its one-epoch joint fit.
+- **Expect:** The joint result completes with two updates and no pretraining directory is created.
+- **Why:** The no-pretraining ablation must avoid hidden warm-up work while retaining ordinary joint training.
+
+### PR01l — test_completed_result_links_the_separate_pretraining_result
+
+This test aims to verify that the final experiment result identifies its completed transport stage.
+
+Method: `PretrainingRunTests.test_completed_result_links_the_separate_pretraining_result`.
+
+- **Given:** LSNO and LFNO runs with two pretraining epochs followed by joint training.
+- **When:** Resolve the pretraining result named by each final result.json.
+- **Expect:** The relative path is pretraining/result.json and its result records completed status, two epochs and four updates.
+- **Why:** Evaluation consumers must be able to distinguish a warm-started model from a joint-only experiment.
+
+### PR02a — test_benchmark_pretraining_uses_the_shared_saved_train_role
+
+This test aims to verify that a benchmark worker pretrains from its shared preparation's training role.
+
+Method: `SharedPretrainingRunTests.test_benchmark_pretraining_uses_the_shared_saved_train_role`.
+
+- **Given:** One LFNO benchmark run with ten-frame histories, twelve-frame trajectories and two pretraining epochs.
+- **When:** Prepare the case once and fit its published worker configuration.
+- **Expect:** Pretraining lineage contains only saved training records from the shared preparation.
+- **Why:** The benchmark's separate reservation path must preserve the same training-only boundary as standalone experiments.
+
+### PR02b — test_benchmark_stages_preserve_shared_scientific_files
+
+This test aims to verify that benchmark pretraining and joint fitting do not modify shared scientific artifacts.
+
+Method: `SharedPretrainingRunTests.test_benchmark_stages_preserve_shared_scientific_files`.
+
+- **Given:** Saved NumPy trajectories, split memberships and preparation metadata before a two-stage worker fit.
+- **When:** Compare the scientific artifacts' bytes after fitting completes.
+- **Expect:** Every recorded scientific file has exactly its original bytes.
+- **Why:** Model stages sharing one problem must not rewrite data or generate different memberships.
+
+### PR02c — test_benchmark_worker_completes_both_stages
+
+This test aims to verify that a published benchmark worker completes transport and joint stages.
+
+Method: `SharedPretrainingRunTests.test_benchmark_worker_completes_both_stages`.
+
+- **Given:** One LFNO worker with four training windows, two warm-up epochs and one joint epoch.
+- **When:** Read its separately published stage results.
+- **Expect:** Both results have completed status, with four pretraining updates and two joint updates.
+- **Why:** Benchmark execution must run the configured warm-up rather than merely preserve its settings.
+
+### PR04a — test_failed_pretraining_restores_each_core_trainability_flag
+
+This test aims to verify that a failed transport fit restores every correction parameter's original trainability.
+
+Method: `PretrainingFailureTests.test_failed_pretraining_restores_each_core_trainability_flag`.
+
+- **Given:** A core with alternating frozen and trainable parameters and a Trainer deliberately failing in fit.
+- **When:** Call _fit_pretraining and allow the intentional RuntimeError to propagate.
+- **Expect:** All original requires_grad flags are restored exactly.
+- **Why:** Failed warm-up must not leave the caller's model silently frozen or unfreeze parameters it had deliberately disabled.
+
+### PR04b — test_failed_pretraining_restores_requested_data_roles
+
+This test aims to verify that a failed transport fit restores the data module's original role selection.
+
+Method: `PretrainingFailureTests.test_failed_pretraining_restores_requested_data_roles`.
+
+- **Given:** A data module configured for train and validation roles and a Trainer deliberately failing in fit.
+- **When:** Call _fit_pretraining and allow the intentional RuntimeError to propagate.
+- **Expect:** The data roles return to train and val.
+- **Why:** A temporary train-only stage must not leave later use of the data module missing validation.
+
+### PR03a — test_distributed_stages_prepare_data_once_on_global_rank_zero
+
+This test aims to verify that both distributed stages share one rank-zero preparation.
+
+Method: `DistributedPretrainingRunTests.test_distributed_stages_prepare_data_once_on_global_rank_zero`.
+
+- **Given:** Two CPU ranks started either by Lightning's explicit launcher or by torchrun.
+- **When:** Complete LFNO transport pretraining and joint training through the actual experiment CLI.
+- **Expect:** Each launch records exactly one preparation call from distributed global rank zero.
+- **Why:** Reentering the CLI for workers or starting a second Trainer must not regenerate shared data.
+
+### PR03b — test_distributed_pretraining_and_joint_stages_complete_separately
+
+This test aims to verify that both launcher paths finish two independent distributed training stages.
+
+Method: `DistributedPretrainingRunTests.test_distributed_pretraining_and_joint_stages_complete_separately`.
+
+- **Given:** Four global training pairs, batch size two per rank, two pretraining epochs and one joint epoch.
+- **When:** Read both stage results after the CLI exits.
+- **Expect:** Both stages complete, pretraining uses world size two and two updates, and joint training uses one fresh update.
+- **Why:** A second Trainer must retain distributed execution without repeating warm-up or inheriting its step count.
+
+### PR03c — test_distributed_joint_updates_keep_model_replicas_equal
+
+This test aims to verify that model replicas remain synchronized after pretraining and joint optimization.
+
+Method: `DistributedPretrainingRunTests.test_distributed_joint_updates_keep_model_replicas_equal`.
+
+- **Given:** Two CPU ranks process different training shards under either supported launcher.
+- **When:** Compare digests of every final model parameter recorded by actual joint-training callbacks.
+- **Expect:** Rank zero and rank one report equal parameter digests and world size two.
+- **Why:** A successful second-stage launch would not alone establish that all predictor and core updates remain synchronized.
+
+## test_transport_model.py
+
+### PTM01a — test_transport_equals_the_complete_models_transport_branch
+
+This test aims to verify that transport uses the same maps as the full model.
+
+Method: `TransportModelTests.test_transport_equals_the_complete_models_transport_branch`.
+
+- **Given:** LSNO and LFNO with activated predictors and channel mapping (2,0).
+- **When:** Compare transport(x) with diagnostics from model(x, return_aux=True).
+- **Expect:** Exact equality of velocities, displacement, grid and warped fields; the prediction equals warped channels (2,0).
+- **Why:** Pretraining must optimize the same transport operation later used during joint training.
+
+### PTM01b — test_transport_does_not_evaluate_the_correction_core
+
+This test aims to verify that transport bypasses correction computation.
+
+Method: `TransportModelTests.test_transport_does_not_evaluate_the_correction_core`.
+
+- **Given:** LSNO and LFNO whose core.forward raises an intentional AssertionError.
+- **When:** Call transport on finite fields.
+- **Expect:** A finite prediction without invoking the poisoned core.
+- **Why:** Discarding a computed correction would waste work and could update core buffers during pretraining.
+
+### PTM01c — test_transport_prediction_backpropagates_into_the_predictor
+
+This test aims to verify that transport predictions can train the predictor.
+
+Method: `TransportModelTests.test_transport_prediction_backpropagates_into_the_predictor`.
+
+- **Given:** Fresh LSNO and LFNO models with nonconstant fields and nonzero scale.
+- **When:** Backpropagate a spatially weighted mean of transport(x)'s prediction.
+- **Expect:** Finite, nonzero gradients on the predictor's final projection weights.
+- **Why:** A detached transport prediction would prevent the proposed pretraining stage from learning.
+
+### PTM01d — test_transport_step_leaves_correction_parameters_and_buffers_unchanged
+
+This test aims to verify that a transport-only optimizer step leaves the core unchanged.
+
+Method: `TransportModelTests.test_transport_step_leaves_correction_parameters_and_buffers_unchanged`.
+
+- **Given:** Training-mode LSNO and LFNO with a copied core state and Adam over predictor parameters only.
+- **When:** Backpropagate transport prediction error and update the predictor.
+- **Expect:** Every core parameter and buffer retains its exact saved value, and core gradients remain absent.
+- **Why:** Pretraining must not accidentally initialize or update the correction network through optimization or forward side effects.
+
+### PTM01e — test_ten_frame_history_selects_only_the_declared_latest_frame
+
+This test aims to verify that transport returns the declared frame from a ten-frame history.
+
+Method: `TransportModelTests.test_ten_frame_history_selects_only_the_declared_latest_frame`.
+
+- **Given:** LSNO and LFNO with ten distinct scalar history channels and residual_channels=(9,).
+- **When:** Transport the fields using each model's zero-initialized predictor.
+- **Expect:** One output channel equal to input channel nine within 3e-6 interpolation roundoff.
+- **Why:** History provides context for velocity prediction, but pretraining compares the latest warped frame with the next target.
+
+### PTM01f — test_transport_predictor_receives_every_history_channel
+
+This test aims to verify that transport passes the complete history into its predictor.
+
+Method: `TransportModelTests.test_transport_predictor_receives_every_history_channel`.
+
+- **Given:** Ten-channel LSNO and LFNO models that return only residual channel nine.
+- **When:** Capture the predictor input during transport(x).
+- **Expect:** The captured field exactly equals all ten original channels.
+- **Why:** Selecting the supervised frame must not discard older frames before estimating motion.
+
+### PTM01g — test_transport_requires_an_explicit_output_channel_mapping
+
+This test aims to verify that transport rejects an absent residual-channel mapping.
+
+Method: `TransportModelTests.test_transport_requires_an_explicit_output_channel_mapping`.
+
+- **Given:** LSNO and LFNO with residual_channels=None.
+- **When:** Call transport on valid input fields.
+- **Expect:** ValueError names the required explicit residual_channels.
+- **Why:** Guessing the latest channels would hide an undeclared history or variable layout.
+
+### PTM01h — test_transport_rejects_incorrect_input_channel_counts
+
+This test aims to verify that transport preserves the model's input-channel guard.
+
+Method: `TransportModelTests.test_transport_rejects_incorrect_input_channel_counts`.
+
+- **Given:** Models configured for three channels and fields with two or four.
+- **When:** Call transport.
+- **Expect:** ValueError requires exactly three input channels.
+- **Why:** A wrong history length must fail before the predictor interprets the data.
+
+### PTM01i — test_transport_rejects_a_different_spatial_grid
+
+This test aims to verify that transport preserves the fixed-grid input contract.
+
+Method: `TransportModelTests.test_transport_rejects_a_different_spatial_grid`.
+
+- **Given:** Models configured for an 8 by 10 grid and an 8 by 8 input.
+- **When:** Call transport.
+- **Expect:** ValueError identifies the required spatial shape.
+- **Why:** Pretraining must not use a different grid from the model's declared transport geometry.
+
+### PTM01j — test_transport_rejects_float64_model_inputs
+
+This test aims to verify that transport preserves the model's float32 contract.
+
+Method: `TransportModelTests.test_transport_rejects_float64_model_inputs`.
+
+- **Given:** LSNO and LFNO with a correctly shaped float64 field.
+- **When:** Call transport.
+- **Expect:** TypeError requires float32 input.
+- **Why:** The shared float32 neural operator must not silently convert precision during pretraining.
+
+### PTM01k — test_transport_rejects_nonfinite_inputs
+
+This test aims to verify that transport rejects nonfinite input fields before prediction.
+
+Method: `TransportModelTests.test_transport_rejects_nonfinite_inputs`.
+
+- **Given:** Correctly shaped fields containing NaN or either infinity.
+- **When:** Call LSNO.transport or LFNO.transport.
+- **Expect:** ValueError states that x values must be finite.
+- **Why:** A malformed training history must not propagate through flow integration.
+
+### PTM01l — test_transport_does_not_mutate_input_values
+
+This test aims to verify that transport leaves the caller's input values unchanged.
+
+Method: `TransportModelTests.test_transport_does_not_mutate_input_values`.
+
+- **Given:** Activated LSNO and LFNO predictors and a saved copy of each input.
+- **When:** Compute transport and backpropagate its squared output mean.
+- **Expect:** Input values exactly equal the saved copy.
+- **Why:** Reused trajectory windows must not be changed by a previous training step.
+
+### PTM01m — test_transport_does_not_consume_random_numbers
+
+This test aims to verify that transport does not advance the PyTorch random stream.
+
+Method: `TransportModelTests.test_transport_does_not_consume_random_numbers`.
+
+- **Given:** Constructed LSNO and LFNO models and saved CPU RNG state.
+- **When:** Call transport on deterministic input fields.
+- **Expect:** The CPU RNG state remains exactly unchanged.
+- **Why:** Adding pretraining inference must not perturb later reproducible shuffling through hidden sampling.
+
+## test_step_scheduler.py
+
+### ST01a — test_step_gamma_default_is_explicit
+
+This test aims to verify that optimizer_config records gamma=0.5 when omitted.
+
+Method: `StepConfigurationTests.test_step_gamma_default_is_explicit`.
+
+- **Given:** A step scheduler with step_size=20 and no gamma.
+- **When:** Resolve the optimizer settings.
+- **Expect:** The scheduler contains name='step', step_size=20 and gamma=0.5.
+- **Why:** Saved runs must record the multiplier even when callers use its default.
+
+### ST01b — test_step_period_must_be_explicit
+
+This test aims to verify that optimizer_config rejects a missing step_size.
+
+Method: `StepConfigurationTests.test_step_period_must_be_explicit`.
+
+- **Given:** A step scheduler without a period.
+- **When:** Resolve the optimizer settings.
+- **Expect:** ValueError naming step_size.
+- **Why:** The optimizer API has no epoch budget from which to infer a period.
+
+### ST01c — test_step_period_requires_integer
+
+This test aims to verify that optimizer_config rejects noninteger step periods.
+
+Method: `StepConfigurationTests.test_step_period_requires_integer`.
+
+- **Given:** step_size is True, 2.0, '2' or None.
+- **When:** Resolve each step scheduler.
+- **Expect:** TypeError naming step_size.
+- **Why:** Epoch counts must not depend on implicit type conversion.
+
+### ST01d — test_step_period_requires_positive_value
+
+This test aims to verify that optimizer_config rejects zero or negative periods.
+
+Method: `StepConfigurationTests.test_step_period_requires_positive_value`.
+
+- **Given:** step_size is zero or minus one.
+- **When:** Resolve each step scheduler.
+- **Expect:** ValueError naming step_size.
+- **Why:** A reduction interval must count at least one completed epoch.
+
+### ST01e — test_step_gamma_requires_real_number
+
+This test aims to verify that optimizer_config rejects ambiguous gamma types.
+
+Method: `StepConfigurationTests.test_step_gamma_requires_real_number`.
+
+- **Given:** gamma is True, '0.5', None or a complex number.
+- **When:** Resolve each step scheduler.
+- **Expect:** TypeError naming gamma.
+- **Why:** The learning-rate multiplier must be an explicit real number.
+
+### ST01f — test_step_gamma_requires_finite_reduction
+
+This test aims to verify that optimizer_config limits gamma to finite values between zero and one.
+
+Method: `StepConfigurationTests.test_step_gamma_requires_finite_reduction`.
+
+- **Given:** gamma is zero, negative, one, above one, NaN or infinity.
+- **When:** Resolve each step scheduler.
+- **Expect:** ValueError naming gamma.
+- **Why:** This scheduler is a decay policy and must not zero or increase the rate.
+
+### ST01g — test_step_rejects_plateau_options
+
+This test aims to verify that optimizer_config rejects plateau keys in a step policy.
+
+Method: `StepConfigurationTests.test_step_rejects_plateau_options`.
+
+- **Given:** A step scheduler also declares patience=3, factor=0.5 or min_lr=0.
+- **When:** Resolve each declaration.
+- **Expect:** ValueError naming the unsupported key.
+- **Why:** A mixed policy must not silently ignore settings belonging to another scheduler.
+
+### ST01h — test_resolved_step_settings_own_caller_data
+
+This test aims to verify that optimizer_config owns the nested step settings.
+
+Method: `StepConfigurationTests.test_resolved_step_settings_own_caller_data`.
+
+- **Given:** A caller dictionary containing step_size=2 and gamma=0.5.
+- **When:** Resolve it, then change the caller's nested step_size to nine.
+- **Expect:** Resolution leaves the caller unchanged and the result retains period two.
+- **Why:** Reusing configuration dictionaries must not alter a previously configured run.
+
+### ST01i — test_configure_optimizer_builds_epoch_step_scheduler
+
+This test aims to verify that configure_optimizer selects PyTorch StepLR at epoch frequency.
+
+Method: `StepConfigurationTests.test_configure_optimizer_builds_epoch_step_scheduler`.
+
+- **Given:** A linear model and an explicit step scheduler with period two.
+- **When:** Build its Lightning optimizer declaration.
+- **Expect:** StepLR is selected with interval='epoch', frequency=1 and no monitored metric.
+- **Why:** The same period interpreted as batches or validation observations changes the training recipe.
+
+### ST01j — test_json_loading_preserves_explicit_step_settings
+
+This test aims to verify that load_experiment_config retains the requested step policy.
+
+Method: `StepConfigurationTests.test_json_loading_preserves_explicit_step_settings`.
+
+- **Given:** An FNO JSON request with step_size=7 and gamma=0.25.
+- **When:** Load and resolve the experiment configuration.
+- **Expect:** The training optimizer contains those exact scheduler settings.
+- **Why:** The file-based workflow must configure the same numerical policy as the Python API.
+
+### ST01k — test_benchmark_expansion_preserves_step_policy
+
+This test aims to verify that benchmark expansion copies the step policy to every run.
+
+Method: `StepConfigurationTests.test_benchmark_expansion_preserves_step_policy`.
+
+- **Given:** One diffusion case with two input-history lengths and a period-seven scheduler.
+- **When:** Expand its JSON benchmark without generating data.
+- **Expect:** Both resolved run configurations retain step_size=7 and gamma=0.25.
+- **Why:** Campaign expansion must not drop the common learning-rate recipe.
+
+### ST01l — test_all_problems_example_preserves_five_learning_rate_intervals
+
+This test aims to verify that the campaign retains five learning-rate intervals across its epoch budget.
+
+Method: `StepConfigurationTests.test_all_problems_example_preserves_five_learning_rate_intervals`.
+
+- **Given:** The checked-in all_problems.json configuration.
+- **When:** Read its joint epoch budget and optimizer policy.
+- **Expect:** Five hundred joint epochs and a step scheduler with step_size=100 and gamma=0.5.
+- **Why:** The runnable campaign must select the documented five-interval decay recipe explicitly.
+
+### ST02a — test_step_rate_changes_after_completed_epoch_period
+
+This test aims to verify that OperatorModule uses the initial rate for the first complete period.
+
+Method: `StepTrainingTests.test_step_rate_changes_after_completed_epoch_period`.
+
+- **Given:** Initial learning rate 0.1, step_size=2 and gamma=0.5.
+- **When:** Fit five epochs with a real CPU Lightning Trainer.
+- **Expect:** Epoch-start rates are exactly [0.1, 0.1, 0.05, 0.05, 0.025].
+- **Why:** Advancing before epoch zero or after individual batches introduces an off-by-one decay.
+
+### ST02b — test_step_schedule_does_not_require_validation_loss
+
+This test aims to verify that OperatorModule runs StepLR without a validation loader.
+
+Method: `StepTrainingTests.test_step_schedule_does_not_require_validation_loss`.
+
+- **Given:** A train-only fit with period two and no val_loss observation.
+- **When:** Complete five epochs.
+- **Expect:** The fit succeeds with rates [0.1, 0.1, 0.05, 0.05, 0.025].
+- **Why:** An epoch-count policy must not inherit the validation dependency of plateau scheduling.
+
+### ST02c — test_accumulation_does_not_change_epoch_decay_period
+
+This test aims to verify that gradient accumulation does not change StepLR's epoch clock.
+
+Method: `StepTrainingTests.test_accumulation_does_not_change_epoch_decay_period`.
+
+- **Given:** Four batches per epoch accumulated in groups of two, with period two.
+- **When:** Complete five CPU training epochs.
+- **Expect:** Rates are [0.1, 0.1, 0.05, 0.05, 0.025] despite two updates per epoch.
+- **Why:** The decay period counts completed epochs rather than optimizer updates or batches.
+
+### ST02d — test_resume_from_validation_checkpoint_matches_full_fit
+
+This test aims to verify that StepLR resumes exactly from validation-end checkpoints.
+
+Method: `StepTrainingTests.test_resume_from_validation_checkpoint_matches_full_fit`.
+
+- **Given:** A period-two fit checkpointed at validation end after two epochs.
+- **When:** Resume through epoch five and compare with five uninterrupted epochs.
+- **Expect:** Rates, final model weights, optimizer state, scheduler state and global step match exactly.
+- **Why:** Replaying a validation metric into StepLR would corrupt its completed-epoch count.
+
+### ST02e — test_resume_from_train_epoch_checkpoint_matches_full_fit
+
+This test aims to verify that StepLR resumes exactly from train-epoch-end checkpoints.
+
+Method: `StepTrainingTests.test_resume_from_train_epoch_checkpoint_matches_full_fit`.
+
+- **Given:** A period-two fit checkpointed after its second training epoch.
+- **When:** Resume through epoch five and compare with five uninterrupted epochs.
+- **Expect:** Rates, final model weights, optimizer state, scheduler state and global step match exactly.
+- **Why:** A completed scheduler update must neither be lost nor repeated during continuation.
+
+### ST02f — test_train_only_resume_matches_full_fit
+
+This test aims to verify that train-only StepLR checkpoint continuation needs no validation metric.
+
+Method: `StepTrainingTests.test_train_only_resume_matches_full_fit`.
+
+- **Given:** A train-only period-two run saved after two epochs.
+- **When:** Resume through epoch five and compare with five uninterrupted train-only epochs.
+- **Expect:** Rates, model weights, optimizer state, scheduler state and global step match exactly.
+- **Why:** Scheduler restoration must remain independent of a val_loss key that was never produced.
+
+### ST02g — test_checkpoint_rejects_changed_step_period
+
+This test aims to verify that checkpoint loading rejects a changed StepLR period.
+
+Method: `StepTrainingTests.test_checkpoint_rejects_changed_step_period`.
+
+- **Given:** A saved training configuration using step_size=2 and a module requesting three.
+- **When:** Load the saved configuration into that module.
+- **Expect:** ValueError naming optimizer configuration.
+- **Why:** Continuing under a different decay timetable must not be mistaken for exact resume.
+
+### ST02h — test_pretraining_does_not_advance_joint_step_schedule
+
+This test aims to verify that transport epochs do not consume joint StepLR epochs.
+
+Method: `StepTrainingTests.test_pretraining_does_not_advance_joint_step_schedule`.
+
+- **Given:** A generated LFNO run with two transport epochs, three joint epochs and step_size=2.
+- **When:** Run the complete file-based training workflow and read each stage's logged rates.
+- **Expect:** Transport rates stay [0.005, 0.005] and joint rates are [0.005, 0.005, 0.0025].
+- **Why:** Transport uses a fixed-rate Adam optimizer; the joint decay clock must start at zero afterward.
+
+## test_trajectory_rollout.py
+
+### TQ01a — test_default_history_contains_ten_observed_frames
+
+This test aims to verify that trajectory_rollout defaults to ten input frames.
+
+Method: `TrajectoryRolloutTests.test_default_history_contains_ten_observed_frames`.
+
+- **Given:** Twelve-frame trajectories, two channels and a two-frame horizon.
+- **When:** Construct rollout datasets without supplying history.
+- **Expect:** The first input packs frames zero through nine and the targets are frames ten and eleven.
+- **Why:** The default context must mean ten observations, independently of the forecast horizon.
+
+### TQ01b — test_each_selected_record_produces_one_prefix_sample
+
+This test aims to verify that trajectory_rollout creates exactly one sample per selected record.
+
+Method: `TrajectoryRolloutTests.test_each_selected_record_produces_one_prefix_sample`.
+
+- **Given:** Training b has six frames and training a has four, with history two and horizon two.
+- **When:** Construct the training dataset.
+- **Expect:** Two samples whose targets are frames two and three, with no later sliding windows.
+- **Why:** A trajectory sample must not silently become several overlapping training examples.
+
+### TQ01c — test_saved_record_order_controls_sequence_order
+
+This test aims to verify that trajectory_rollout follows saved role order rather than catalog order.
+
+Method: `TrajectoryRolloutTests.test_saved_record_order_controls_sequence_order`.
+
+- **Given:** Saved training order b,a and a reversed single-use catalog iterator.
+- **When:** Construct and read both training sequences.
+- **Expect:** Sequence identities b,a and first values 100,0 in that order.
+- **Why:** Filesystem enumeration must not change which trajectory occupies a dataset index.
+
+### TQ01d — test_input_packing_preserves_time_then_channel_order
+
+This test aims to verify that trajectory_rollout packs observed frames in oldest-first channel order.
+
+Method: `TrajectoryRolloutTests.test_input_packing_preserves_time_then_channel_order`.
+
+- **Given:** A two-frame history with two named channels on a rectangular 2-by-3 grid.
+- **When:** Read the first training input.
+- **Expect:** Channels b.frame0.u, b.frame0.v, b.frame1.u and b.frame1.v without spatial transposition.
+- **Why:** History packing must preserve the physical meaning of each model input channel.
+
+### TQ01e — test_targets_keep_time_and_channels_as_separate_axes
+
+This test aims to verify that trajectory_rollout retains an explicit future-time axis in targets.
+
+Method: `TrajectoryRolloutTests.test_targets_keep_time_and_channels_as_separate_axes`.
+
+- **Given:** History two and horizon two for training b's two-channel trajectory.
+- **When:** Read its target sequence.
+- **Expect:** Shape (2,2,2,3), with frame two before frame three and physical channel order unchanged.
+- **Why:** A rollout loss needs to distinguish forecast steps from physical channels.
+
+### TQ01f — test_horizon_one_matches_each_records_first_next_frame_pair
+
+This test aims to verify that a one-step trajectory_rollout agrees with the corresponding first trajectory pair.
+
+Method: `TrajectoryRolloutTests.test_horizon_one_matches_each_records_first_next_frame_pair`.
+
+- **Given:** Four-frame training trajectories, history two and rollout horizon one.
+- **When:** Compare each rollout with its record's first next-frame pair.
+- **Expect:** Equal packed inputs and equal targets after removing the rollout's length-one time axis.
+- **Why:** Switching sequence APIs must not change the scientific sample when only one frame is predicted.
+
+### TQ01g — test_exact_history_plus_horizon_length_keeps_the_final_frame
+
+This test aims to verify that trajectory_rollout accepts exactly enough observations for its requested sequence.
+
+Method: `TrajectoryRolloutTests.test_exact_history_plus_horizon_length_keeps_the_final_frame`.
+
+- **Given:** Four frames with history one and horizon three.
+- **When:** Read the first complete rollout.
+- **Expect:** Target indices [1,2,3] and the final target's first value 136.
+- **Why:** An off-by-one boundary must not discard the final available forecast target.
+
+### TQ01h — test_default_train_selection_never_reads_held_out_fields
+
+This test aims to verify that trajectory_rollout reads training payloads only by default.
+
+Method: `TrajectoryRolloutTests.test_default_train_selection_never_reads_held_out_fields`.
+
+- **Given:** Validation c and test d expose their identities but raise on any field access.
+- **When:** Construct default rollout datasets.
+- **Expect:** Only the training dataset is returned, containing b and a, without accessing held-out fields.
+- **Why:** Held-out values must not enter training sequence construction or preprocessing.
+
+### TQ01i — test_explicit_test_selection_does_not_read_development_fields
+
+This test aims to verify that trajectory_rollout reads test payloads only when test is explicitly selected.
+
+Method: `TrajectoryRolloutTests.test_explicit_test_selection_does_not_read_development_fields`.
+
+- **Given:** Training and validation fields raise on access while test d is readable.
+- **When:** Request roles containing only test.
+- **Expect:** One test sequence from d with first input value 300 and no development datasets.
+- **Why:** Test evaluation must select saved membership without consulting training values.
+
+### TQ01j — test_roles_keep_saved_record_and_group_membership
+
+This test aims to verify that every rollout remains in its record's saved role.
+
+Method: `TrajectoryRolloutTests.test_roles_keep_saved_record_and_group_membership`.
+
+- **Given:** Training b,a, validation c and test d have disjoint scientific groups.
+- **When:** Explicitly request all three roles.
+- **Expect:** Every sequence reports its saved record, group and role with no cross-role identity overlap.
+- **Why:** Sequence splitting must preserve whole-trajectory separation rather than splitting future frames.
+
+### TQ01k — test_related_fragments_are_not_joined_into_one_sequence
+
+This test aims to verify that trajectory_rollout keeps related same-role records as separate sequences.
+
+Method: `TrajectoryRolloutTests.test_related_fragments_are_not_joined_into_one_sequence`.
+
+- **Given:** Training a and b share group related but contain constant values -100 and 100.
+- **When:** Build rollouts from their shared training role.
+- **Expect:** Separate b and a samples, each containing only its own sentinel and retaining the related group.
+- **Why:** Group membership prevents fold leakage but does not authorize joining fragments into invented trajectories.
+
+### TQ01l — test_future_target_changes_cannot_change_initial_history
+
+This test aims to verify that trajectory_rollout excludes all future targets from the initial input.
+
+Method: `TrajectoryRolloutTests.test_future_target_changes_cannot_change_initial_history`.
+
+- **Given:** Training b's frames two and three change to -700 while its first two frames remain unchanged.
+- **When:** Compare its rollout before and after the future-value change.
+- **Expect:** Exactly equal input histories and changed targets containing only -700.
+- **Why:** The answer sequence must never be included in the model's observed context.
+
+### TQ01m — test_held_out_value_changes_do_not_change_training_sequences
+
+This test aims to verify that validation and test values do not influence training rollouts.
+
+Method: `TrajectoryRolloutTests.test_held_out_value_changes_do_not_change_training_sequences`.
+
+- **Given:** Validation c or test d is replaced by a trajectory containing 1e10 everywhere.
+- **When:** Construct all three roles before and after each replacement.
+- **Expect:** Every training input and target remains exactly equal to its original value.
+- **Why:** Cross-role fitting or concatenation could leak held-out content despite disjoint saved IDs.
+
+### TQ01n — test_returned_input_mutation_cannot_change_another_read
+
+This test aims to verify that trajectory_rollout returns independently writable input tensors.
+
+Method: `TrajectoryRolloutTests.test_returned_input_mutation_cannot_change_another_read`.
+
+- **Given:** The first packed input from training b.
+- **When:** Replace the returned tensor's values with -999.
+- **Expect:** A repeated input read and the original scientific field retain first value 100.
+- **Why:** In-place augmentation must not mutate the dataset or source trajectory.
+
+### TQ01o — test_returned_target_mutation_cannot_change_another_read
+
+This test aims to verify that trajectory_rollout returns independently writable future targets.
+
+Method: `TrajectoryRolloutTests.test_returned_target_mutation_cannot_change_another_read`.
+
+- **Given:** The two-frame target tensor from training b.
+- **When:** Replace its values with -999.
+- **Expect:** A repeated target read and the original field retain first target value 124.
+- **Why:** Target transforms must not corrupt the future observations used by later training epochs.
+
+### TQ01p — test_sample_info_reports_all_input_and_target_observations
+
+This test aims to verify that rollout sample_info records exact identities, indices and physical times.
+
+Method: `TrajectoryRolloutTests.test_sample_info_reports_all_input_and_target_observations`.
+
+- **Given:** Training b has four quarter-second observations with history two and horizon two.
+- **When:** Read metadata for its rollout.
+- **Expect:** Inputs [0,1] at [0,.25] and targets [2,3] at [.5,.75], with record b and group-b.
+- **Why:** Multi-frame training examples need a complete audit trail for every observed and predicted frame.
+
+### TQ01q — test_sample_info_lists_are_independent_of_later_reads
+
+This test aims to verify that rollout sample_info returns fresh index and time lists.
+
+Method: `TrajectoryRolloutTests.test_sample_info_lists_are_independent_of_later_reads`.
+
+- **Given:** A metadata result for training b's rollout.
+- **When:** Overwrite each returned input/target index and time list.
+- **Expect:** A second call still returns the original frame indices and physical times.
+- **Why:** Editing bookkeeping must not change the dataset's authoritative sample lineage.
+
+### TQ01r — test_description_distinguishes_physical_channels_and_forecast_time
+
+This test aims to verify that trajectory_rollout describes input packing and target-time shape explicitly.
+
+Method: `TrajectoryRolloutTests.test_description_distinguishes_physical_channels_and_forecast_time`.
+
+- **Given:** Two physical channels, a 2-by-3 grid, history two and horizon two.
+- **When:** Inspect the returned description and dataset history/horizon attributes.
+- **Expect:** Physical shape [2,2,3], packed shape [4,2,3], target shape [2,2,2,3] and preserved units/grid metadata.
+- **Why:** Model setup must not confuse forecast steps with either physical or history-packed channels.
+
+### TQ01s — test_dataloader_collates_float32_sequences_with_a_forecast_axis
+
+This test aims to verify that ordinary DataLoader collation preserves the rollout batch contract.
+
+Method: `TrajectoryRolloutTests.test_dataloader_collates_float32_sequences_with_a_forecast_axis`.
+
+- **Given:** Two float64 training trajectories with history two, horizon two and two physical channels.
+- **When:** Read a batch of both rollout samples.
+- **Expect:** Float32 input shape (2,4,2,3) and target shape (2,2,2,2,3).
+- **Why:** Sequence batches must expose a separate future-time dimension without leaking float64 source precision.
+
+### TQ01t — test_different_absolute_time_origins_preserve_each_sequences_times
+
+This test aims to verify that trajectory_rollout allows equal observation intervals with different time origins.
+
+Method: `TrajectoryRolloutTests.test_different_absolute_time_origins_preserve_each_sequences_times`.
+
+- **Given:** Validation c begins at time ten while training begins at zero, both with quarter-second intervals.
+- **When:** Construct training and validation rollouts together.
+- **Expect:** Shared interval .25 and validation input times [10,10.25], target times [10.5,10.75].
+- **Why:** Autonomous dynamics share a prediction interval without requiring matching absolute start times.
+
+### TQ01u — test_negative_index_selects_the_same_sequence_and_metadata
+
+This test aims to verify that rollout tensor and metadata access share Python negative indexing.
+
+Method: `TrajectoryRolloutTests.test_negative_index_selects_the_same_sequence_and_metadata`.
+
+- **Given:** Two training sequences ordered b,a.
+- **When:** Read index minus one and index one.
+- **Expect:** Exactly equal tensors and metadata for record a.
+- **Why:** A lineage audit must identify the same sequence as the tensor retrieval operation.
+
+### TQ02a — test_horizon_requires_an_explicit_argument
+
+This test aims to verify that trajectory_rollout does not guess a forecast horizon.
+
+Method: `TrajectoryRolloutValidationTests.test_horizon_requires_an_explicit_argument`.
+
+- **Given:** Valid records and a saved fold, but no horizon argument.
+- **When:** Call trajectory_rollout with only a field and history.
+- **Expect:** TypeError identifying the missing horizon argument.
+- **Why:** Changing record durations must not silently change the number of forecast steps being trained.
+
+### TQ02b — test_horizon_requires_an_exact_python_integer
+
+This test aims to verify that trajectory_rollout rejects non-integer horizon values.
+
+Method: `TrajectoryRolloutValidationTests.test_horizon_requires_an_exact_python_integer`.
+
+- **Given:** Horizon True, 2.0, '2', None or NumPy integer two.
+- **When:** Construct rollout datasets.
+- **Expect:** TypeError naming horizon.
+- **Why:** A forecast-frame count must not depend on implicit coercion or boolean interpretation.
+
+### TQ02c — test_horizon_must_be_positive
+
+This test aims to verify that trajectory_rollout rejects empty or negative forecasts.
+
+Method: `TrajectoryRolloutValidationTests.test_horizon_must_be_positive`.
+
+- **Given:** Horizon zero or minus one.
+- **When:** Construct rollout datasets.
+- **Expect:** ValueError naming horizon.
+- **Why:** Every training sequence needs at least one future target.
+
+### TQ02d — test_history_requires_an_exact_python_integer
+
+This test aims to verify that trajectory_rollout rejects non-integer history lengths.
+
+Method: `TrajectoryRolloutValidationTests.test_history_requires_an_exact_python_integer`.
+
+- **Given:** History True, 2.0, '2', None or NumPy integer two.
+- **When:** Construct rollout datasets.
+- **Expect:** TypeError naming history.
+- **Why:** Input-frame count must be explicit before time is packed into channels.
+
+### TQ02e — test_history_must_be_positive
+
+This test aims to verify that trajectory_rollout rejects empty or negative observed histories.
+
+Method: `TrajectoryRolloutValidationTests.test_history_must_be_positive`.
+
+- **Given:** History zero or minus one.
+- **When:** Construct rollout datasets.
+- **Expect:** ValueError naming history.
+- **Why:** Forecasting must start from at least one observed frame.
+
+### TQ02f — test_field_name_must_be_nonblank
+
+This test aims to verify that trajectory_rollout requires an explicit field name.
+
+Method: `TrajectoryRolloutValidationTests.test_field_name_must_be_nonblank`.
+
+- **Given:** A blank, whitespace, None or integer field name.
+- **When:** Construct rollout datasets.
+- **Expect:** ValueError naming field.
+- **Why:** Selecting an arbitrary field could confuse evolving state with coefficients.
+
+### TQ02g — test_role_selection_must_not_be_empty
+
+This test aims to verify that trajectory_rollout rejects an empty role selection.
+
+Method: `TrajectoryRolloutValidationTests.test_role_selection_must_not_be_empty`.
+
+- **Given:** An empty tuple of requested roles.
+- **When:** Construct rollout datasets.
+- **Expect:** ValueError explaining that roles must not be empty.
+- **Why:** An empty selection cannot supply the scientific description required for training.
+
+### TQ02h — test_role_names_must_be_known
+
+This test aims to verify that trajectory_rollout rejects unknown role names.
+
+Method: `TrajectoryRolloutValidationTests.test_role_names_must_be_known`.
+
+- **Given:** A requested role validation, tst, None or integer one.
+- **When:** Construct rollout datasets.
+- **Expect:** ValueError listing train, val and test.
+- **Why:** A misspelled role must not silently change which scientific records are selected.
+
+### TQ02i — test_roles_cannot_be_a_bare_string
+
+This test aims to verify that trajectory_rollout rejects a string in place of role names.
+
+Method: `TrajectoryRolloutValidationTests.test_roles_cannot_be_a_bare_string`.
+
+- **Given:** roles='train'.
+- **When:** Construct rollout datasets.
+- **Expect:** TypeError naming roles.
+- **Why:** Iterating over characters must not be accepted as scientific role selection.
+
+### TQ02j — test_requested_roles_must_be_unique
+
+This test aims to verify that trajectory_rollout rejects duplicate requested roles.
+
+Method: `TrajectoryRolloutValidationTests.test_requested_roles_must_be_unique`.
+
+- **Given:** Requested roles train,train.
+- **When:** Construct rollout datasets.
+- **Expect:** ValueError naming duplicates.
+- **Why:** A later dictionary assignment must not silently overwrite a previously built role.
+
+### TQ02k — test_short_record_is_rejected_without_cross_record_padding
+
+This test aims to verify that trajectory_rollout rejects records shorter than history plus horizon.
+
+Method: `TrajectoryRolloutValidationTests.test_short_record_is_rejected_without_cross_record_padding`.
+
+- **Given:** Training b has three frames, a has four, and history two plus horizon two requires four.
+- **When:** Construct rollout datasets.
+- **Expect:** ValueError naming b and the required frame count.
+- **Why:** The missing target must not be padded, silently dropped or borrowed from another trajectory.
+
+### TQ02l — test_fold_requires_membership_type
+
+This test aims to verify that trajectory_rollout requires an explicit FoldMembership object.
+
+Method: `TrajectoryRolloutValidationTests.test_fold_requires_membership_type`.
+
+- **Given:** A plain dictionary in place of the saved fold.
+- **When:** Construct rollout datasets.
+- **Expect:** TypeError naming FoldMembership.
+- **Why:** Ambiguous containers must not bypass authoritative role separation.
+
+### TQ02m — test_duplicate_catalog_ids_fail_before_field_access
+
+This test aims to verify that trajectory_rollout rejects duplicate catalog identities before reading fields.
+
+Method: `TrajectoryRolloutValidationTests.test_duplicate_catalog_ids_fail_before_field_access`.
+
+- **Given:** Catalog b appears twice and every record raises on field access.
+- **When:** Construct default training rollouts.
+- **Expect:** ValueError identifying duplicate record b before any payload access.
+- **Why:** Dictionary replacement must not hide ambiguous trajectories or alter sample weighting.
+
+### TQ02n — test_missing_held_out_reference_fails_before_field_access
+
+This test aims to verify that trajectory_rollout checks held-out membership references even for train-only selection.
+
+Method: `TrajectoryRolloutValidationTests.test_missing_held_out_reference_fails_before_field_access`.
+
+- **Given:** Test d is absent and all remaining records raise on field access.
+- **When:** Construct default training rollouts.
+- **Expect:** ValueError naming missing test record d before reading any fields.
+- **Why:** Selecting training alone must not conceal a broken saved partition catalog.
+
+### TQ02o — test_changed_held_out_group_fails_before_field_access
+
+This test aims to verify that trajectory_rollout checks catalog group identities before field access.
+
+Method: `TrajectoryRolloutValidationTests.test_changed_held_out_group_fails_before_field_access`.
+
+- **Given:** Validation c now declares group-b instead of saved group-c and all payloads are unreadable.
+- **When:** Construct default training rollouts.
+- **Expect:** ValueError naming c's changed group_id before reading a field.
+- **Why:** Changing lineage must not make related validation data appear independent of training.
+
+### TQ02p — test_record_overlap_between_any_roles_fails_before_field_access
+
+This test aims to verify that trajectory_rollout rejects repeated record identities across every role pair.
+
+Method: `TrajectoryRolloutValidationTests.test_record_overlap_between_any_roles_fails_before_field_access`.
+
+- **Given:** A forged fold shares one record across train/val, train/test or val/test; every payload is unreadable.
+- **When:** Construct train-only rollouts.
+- **Expect:** ValueError reporting the shared record before reading any field, including for val/test overlap.
+- **Why:** Cross-role leakage must be rejected globally even when only one role supplies the current sequences.
+
+### TQ02q — test_group_overlap_between_any_roles_fails_before_field_access
+
+This test aims to verify that trajectory_rollout rejects related groups across every role pair.
+
+Method: `TrajectoryRolloutValidationTests.test_group_overlap_between_any_roles_fails_before_field_access`.
+
+- **Given:** A forged fold assigns distinct records in train/val, train/test or val/test to one group; fields are unreadable.
+- **When:** Construct train-only rollouts.
+- **Expect:** ValueError identifying a crossing scientific group before any payload access.
+- **Why:** Distinct record IDs do not make related trajectory fragments independent evaluation examples.
+
+### TQ02r — test_repeated_references_in_any_role_fail_before_field_access
+
+This test aims to verify that trajectory_rollout rechecks duplicate references inside every saved role.
+
+Method: `TrajectoryRolloutValidationTests.test_repeated_references_in_any_role_fail_before_field_access`.
+
+- **Given:** A forged fold repeats its first train, val or test reference and every payload is unreadable.
+- **When:** Construct train-only rollouts.
+- **Expect:** ValueError naming the record occurring twice before any field access.
+- **Why:** Duplicates must not change trajectory weighting or hide errors in held-out memberships.
+
+### TQ02s — test_missing_selected_field_names_the_record
+
+This test aims to verify that trajectory_rollout reports a missing selected field explicitly.
+
+Method: `TrajectoryRolloutValidationTests.test_missing_selected_field_names_the_record`.
+
+- **Given:** Training b contains coefficient but no state field.
+- **When:** Request state rollouts.
+- **Expect:** ValueError naming record b and field state.
+- **Why:** Automatic field substitution could train on a different scientific quantity.
+
+### TQ02t — test_axis_order_must_declare_time_channel_x_y
+
+This test aims to verify that trajectory_rollout rejects a spatial-axis permutation.
+
+Method: `TrajectoryRolloutValidationTests.test_axis_order_must_declare_time_channel_x_y`.
+
+- **Given:** Training b declares time,channel,y,x with matching coordinate-vector lengths.
+- **When:** Construct rollout datasets.
+- **Expect:** ValueError naming b and the required time/channel/x/y declaration.
+- **Why:** Silently reinterpreting the final dimensions would rotate the model's physical input geometry.
+
+### TQ02u — test_observation_intervals_must_be_uniform_within_a_sequence
+
+This test aims to verify that trajectory_rollout rejects unequal physical steps within a selected trajectory.
+
+Method: `TrajectoryRolloutValidationTests.test_observation_intervals_must_be_uniform_within_a_sequence`.
+
+- **Given:** Training b has increasing times [0,.25,.5,1.0].
+- **When:** Construct a two-step rollout.
+- **Expect:** ValueError naming b's nonuniform time step.
+- **Why:** Every recursive prediction must represent the same physical interval when time is not an input feature.
+
+### TQ02v — test_observation_intervals_must_agree_across_selected_roles
+
+This test aims to verify that trajectory_rollout rejects different prediction intervals in selected roles.
+
+Method: `TrajectoryRolloutValidationTests.test_observation_intervals_must_agree_across_selected_roles`.
+
+- **Given:** Validation c has half-second observations while training has quarter-second observations.
+- **When:** Construct training and validation rollout datasets.
+- **Expect:** ValueError naming c's different time step.
+- **Why:** Evaluation targets must represent the same physical advance as the training targets.
+
+### TQ02w — test_channel_names_must_agree_between_selected_records
+
+This test aims to verify that trajectory_rollout rejects different physical channel ordering.
+
+Method: `TrajectoryRolloutValidationTests.test_channel_names_must_agree_between_selected_records`.
+
+- **Given:** Training a names channels v,u while training b uses u,v.
+- **When:** Construct training rollouts.
+- **Expect:** ValueError naming a's channel disagreement.
+- **Why:** Equal array shapes must not hide that one record stores different component meanings.
+
+### TQ02x — test_float32_overflow_is_rejected_in_inputs_or_future_targets
+
+This test aims to verify that trajectory_rollout rejects observations outside float32 range.
+
+Method: `TrajectoryRolloutValidationTests.test_float32_overflow_is_rejected_in_inputs_or_future_targets`.
+
+- **Given:** Training b contains finite float64 value 1e100 in either an input frame or the final target frame.
+- **When:** Construct rollout datasets.
+- **Expect:** ValueError naming b and float32 representability.
+- **Why:** Precision conversion must not silently create infinite model inputs or future targets.
+
+### TQ02y — test_out_of_range_indices_do_not_wrap_to_another_record
+
+This test aims to verify that rollout tensor and metadata access reject unavailable sample indices.
+
+Method: `TrajectoryRolloutValidationTests.test_out_of_range_indices_do_not_wrap_to_another_record`.
+
+- **Given:** Two training rollout samples.
+- **When:** Request index two or minus three through tensor and metadata access.
+- **Expect:** IndexError for each unavailable index.
+- **Why:** An invalid sample index must not silently select another scientific trajectory.
+
+## test_rollout_objective.py
+
+### RLO01a — test_inputs_must_be_tensors
+
+This test aims to verify that rollout_objective rejects nontensor histories.
+
+Method: `RolloutValidationTests.test_inputs_must_be_tensors`.
+
+- **Given:** A list, scalar or None instead of the initial history tensor.
+- **When:** Evaluate a rollout with valid targets.
+- **Expect:** TypeError names inputs before the model runs.
+- **Why:** Implicit conversions would hide unsupported data preparation.
+
+### RLO01b — test_targets_must_be_tensors
+
+This test aims to verify that rollout_objective rejects nontensor future frames.
+
+Method: `RolloutValidationTests.test_targets_must_be_tensors`.
+
+- **Given:** A list, scalar or None instead of the target sequence tensor.
+- **When:** Evaluate a rollout with a valid history.
+- **Expect:** TypeError names targets before the model runs.
+- **Why:** Future-frame axes must be declared explicitly by the caller.
+
+### RLO01c — test_input_shape_requires_nonempty_bchw
+
+This test aims to verify that rollout_objective requires nonempty BCHW histories.
+
+Method: `RolloutValidationTests.test_input_shape_requires_nonempty_bchw`.
+
+- **Given:** Rank-three or rank-five inputs, or a zero-length BCHW axis.
+- **When:** Evaluate each rollout.
+- **Expect:** ValueError names inputs before the model runs.
+- **Why:** A misread history axis changes which frames are fed back.
+
+### RLO01d — test_target_shape_requires_nonempty_btchw
+
+This test aims to verify that rollout_objective requires nonempty BTCHW targets.
+
+Method: `RolloutValidationTests.test_target_shape_requires_nonempty_btchw`.
+
+- **Given:** Rank-four or rank-six targets, or a zero-length BTCHW axis.
+- **When:** Evaluate each rollout.
+- **Expect:** ValueError names targets before the model runs.
+- **Why:** An empty horizon or ambiguous frame axis cannot define a rollout objective.
+
+### RLO01e — test_input_dtype_must_be_float32
+
+This test aims to verify that rollout_objective refuses unsupported history precision.
+
+Method: `RolloutValidationTests.test_input_dtype_must_be_float32`.
+
+- **Given:** Float64, float16, integer or complex initial histories.
+- **When:** Evaluate the rollout.
+- **Expect:** TypeError names the inputs float32 requirement before model execution.
+- **Why:** Silent casts would conceal a mismatch with the training precision contract.
+
+### RLO01f — test_target_dtype_must_be_float32
+
+This test aims to verify that rollout_objective refuses unsupported target precision.
+
+Method: `RolloutValidationTests.test_target_dtype_must_be_float32`.
+
+- **Given:** Float64, float16, integer or complex future frames.
+- **When:** Evaluate the rollout.
+- **Expect:** TypeError names the targets float32 requirement before model execution.
+- **Why:** The objective must not silently reinterpret saved target values.
+
+### RLO01g — test_batch_sizes_must_agree
+
+This test aims to verify that rollout_objective rejects mismatched example counts.
+
+Method: `RolloutValidationTests.test_batch_sizes_must_agree`.
+
+- **Given:** One history and targets for two examples.
+- **When:** Evaluate the rollout.
+- **Expect:** ValueError names the batch mismatch before the model runs.
+- **Why:** Broadcasting cannot establish which trajectory a future frame belongs to.
+
+### RLO01h — test_spatial_grids_must_agree
+
+This test aims to verify that rollout_objective rejects mismatched spatial grids.
+
+Method: `RolloutValidationTests.test_spatial_grids_must_agree`.
+
+- **Given:** A one-by-one history and targets with height or width two.
+- **When:** Evaluate the rollout.
+- **Expect:** ValueError identifies spatial shape before model execution.
+- **Why:** A prediction must fit the existing history without implicit resampling.
+
+### RLO01i — test_input_channels_must_hold_complete_frames
+
+This test aims to verify that rollout_objective rejects incomplete packed frames.
+
+Method: `RolloutValidationTests.test_input_channels_must_hold_complete_frames`.
+
+- **Given:** Three packed input channels and two target channels per frame.
+- **When:** Evaluate the rollout.
+- **Expect:** ValueError identifies the incompatible channel counts before model execution.
+- **Why:** Dropping one frame must remove exactly its complete physical-channel block.
+
+### RLO01j — test_devices_must_agree_before_values_are_read
+
+This test aims to verify that rollout_objective rejects targets on another device.
+
+Method: `RolloutValidationTests.test_devices_must_agree_before_values_are_read`.
+
+- **Given:** A CPU history and a shape-valid meta target tensor.
+- **When:** Evaluate the rollout.
+- **Expect:** ValueError identifies the device mismatch before attempting tensor arithmetic.
+- **Why:** Metadata-only values expose an incorrect order of validation checks.
+
+### RLO01k — test_initial_values_must_be_finite
+
+This test aims to verify that rollout_objective rejects nonfinite initial values.
+
+Method: `RolloutValidationTests.test_initial_values_must_be_finite`.
+
+- **Given:** A history containing NaN or either infinity.
+- **When:** Evaluate the rollout.
+- **Expect:** ValueError names finite inputs before the model runs.
+- **Why:** Invalid observed values must not enter any recurrent model call.
+
+### RLO01l — test_every_future_target_is_checked_before_forward
+
+This test aims to verify that rollout_objective checks late targets before predicting.
+
+Method: `RolloutValidationTests.test_every_future_target_is_checked_before_forward`.
+
+- **Given:** Valid targets except NaN or infinity in the final future frame.
+- **When:** Evaluate the rollout.
+- **Expect:** ValueError names finite targets and no model call occurs.
+- **Why:** A malformed sequence must not partially execute before its error is discovered.
+
+### RLO01m — test_checkpoint_switch_requires_a_boolean
+
+This test aims to verify that rollout_objective requires an explicit checkpoint boolean.
+
+Method: `RolloutValidationTests.test_checkpoint_switch_requires_a_boolean`.
+
+- **Given:** checkpoint_steps set to None, an integer or a string.
+- **When:** Evaluate the rollout.
+- **Expect:** TypeError identifies checkpoint_steps before model execution.
+- **Why:** Truthiness must not silently change the memory and recomputation policy.
+
+### RLO01n — test_invalid_prediction_shapes_are_rejected
+
+This test aims to verify that rollout_objective rejects incorrectly shaped predictions.
+
+Method: `RolloutValidationTests.test_invalid_prediction_shapes_are_rejected`.
+
+- **Given:** A model returns two output channels for a one-channel future frame.
+- **When:** Evaluate the rollout.
+- **Expect:** ValueError identifies prediction shape instead of appending it to history.
+- **Why:** Future windows must retain the same physical-channel layout.
+
+### RLO01o — test_nonfinite_predictions_are_rejected
+
+This test aims to verify that rollout_objective rejects nonfinite model predictions.
+
+Method: `RolloutValidationTests.test_nonfinite_predictions_are_rejected`.
+
+- **Given:** A model emits NaN or infinity with otherwise valid output shape.
+- **When:** Evaluate the rollout.
+- **Expect:** ValueError identifies finite predictions before feedback can continue.
+- **Why:** An invalid predicted frame must not corrupt subsequent histories silently.
+
+### RLO01p — test_temporal_loss_sum_must_fit_float32
+
+This test aims to verify that rollout_objective rejects overflow in the time sum.
+
+Method: `RolloutValidationTests.test_temporal_loss_sum_must_fit_float32`.
+
+- **Given:** Three individually finite MAE losses of 2e38 from an identity recurrence.
+- **When:** Sum the future-frame losses.
+- **Expect:** ValueError reports a nonfinite sum instead of returning infinity.
+- **Why:** Finite individual losses do not guarantee a representable training objective.
+
+### RLO02a — test_predictions_feed_back_one_frame_at_a_time
+
+This test aims to verify that rollout_objective returns recursively predicted frames.
+
+Method: `RolloutMeaningTests.test_predictions_feed_back_one_frame_at_a_time`.
+
+- **Given:** The recurrence next=2*current, initial value one and horizon three.
+- **When:** Evaluate the rollout.
+- **Expect:** BTCHW predictions contain exactly 2, 4 and 8.
+- **Why:** Independent predictions from the original input would all equal two.
+
+### RLO02b — test_task_loss_is_a_sum_over_forecast_frames
+
+This test aims to verify that rollout_objective sums the per-frame supervised losses.
+
+Method: `RolloutMeaningTests.test_task_loss_is_a_sum_over_forecast_frames`.
+
+- **Given:** Predictions 2, 4 and 8 against three zero targets with MSE.
+- **When:** Evaluate the rollout objective.
+- **Expect:** Both loss and task_loss equal 4+16+64=84, not 28.
+- **Why:** Averaging over forecast length changes the specified optimization scale.
+
+### RLO02c — test_relative_l2_is_normalized_separately_per_frame
+
+This test aims to verify that rollout_objective keeps each frame's relative-L2 denominator.
+
+Method: `RolloutMeaningTests.test_relative_l2_is_normalized_separately_per_frame`.
+
+- **Given:** Predictions 2 and 4 against targets 1 and 4 from a scalar recurrence.
+- **When:** Evaluate a relative-L2 rollout.
+- **Expect:** Task loss is abs(2-1)/1+abs(4-4)/4=1.
+- **Why:** Flattening time into a single norm would incorrectly produce 1/sqrt(17).
+
+### RLO02d — test_history_shift_preserves_frame_and_channel_order
+
+This test aims to verify that rollout_objective shifts whole multichannel frames.
+
+Method: `RolloutMeaningTests.test_history_shift_preserves_frame_and_channel_order`.
+
+- **Given:** Three two-channel frames packed as (1,10,2,20,3,30).
+- **When:** Predict three times, doubling the latest two-channel frame each time.
+- **Expect:** Successive inputs are (1,10,2,20,3,30), (2,20,3,30,6,60), (3,30,6,60,12,120).
+- **Why:** Dropping one scalar channel or changing packing order mixes physical fields and times.
+
+### RLO02e — test_future_targets_do_not_enter_prediction_history
+
+This test aims to verify that rollout_objective never feeds future targets to the model.
+
+Method: `RolloutMeaningTests.test_future_targets_do_not_enter_prediction_history`.
+
+- **Given:** The same initial history with all-zero or all-100 future targets.
+- **When:** Evaluate both rollouts with an identical deterministic model.
+- **Expect:** Every predicted frame is exactly identical.
+- **Why:** Teacher forcing would leak future observations into later forecast inputs.
+
+### RLO02f — test_alignment_term_is_summed_over_time
+
+This test aims to verify that rollout_objective sums raw alignment errors.
+
+Method: `RolloutMeaningTests.test_alignment_term_is_summed_over_time`.
+
+- **Given:** Predicted states double and warped states triple inputs one then two.
+- **When:** Compare warped values 3 and 6 with zero targets over two steps.
+- **Expect:** alignment_loss is 9+36=45 without coefficient scaling.
+- **Why:** The logged component must retain its raw value across the whole rollout.
+
+### RLO02g — test_velocity_term_is_summed_over_time
+
+This test aims to verify that rollout_objective sums raw stream velocity penalties.
+
+Method: `RolloutMeaningTests.test_velocity_term_is_summed_over_time`.
+
+- **Given:** One stream has both velocity components equal to 4 then 8.
+- **When:** Evaluate its two-step rollout.
+- **Expect:** velocity_penalty is 16+64=80 without coefficient scaling.
+- **Why:** Averaging time or vector components a second time would change regularization.
+
+### RLO02h — test_transport_coefficients_weight_each_step_once
+
+This test aims to verify that rollout_objective applies declared transport coefficients once.
+
+Method: `RolloutMeaningTests.test_transport_coefficients_weight_each_step_once`.
+
+- **Given:** Two-step task=20, alignment=45 and velocity=80 with weights 0.2 and 0.001.
+- **When:** Evaluate the combined rollout objective.
+- **Expect:** loss is 20+0.2*45+0.001*80=29.08 within float32 rounding.
+- **Why:** Raw component reporting must not accidentally apply coefficients twice.
+
+### RLO02i — test_disabled_transport_terms_return_zero
+
+This test aims to verify that rollout_objective reports zero for disabled transport terms.
+
+Method: `RolloutMeaningTests.test_disabled_transport_terms_return_zero`.
+
+- **Given:** A scalar model with no transport diagnostics and both weights zero.
+- **When:** Evaluate three forecast frames.
+- **Expect:** alignment_loss and velocity_penalty are exactly zero float32 scalars.
+- **Why:** Disabled penalties must not require unavailable auxiliary outputs.
+
+### RLO02j — test_rollout_does_not_mutate_caller_tensors
+
+This test aims to verify that rollout_objective preserves caller-owned tensor values.
+
+Method: `RolloutMeaningTests.test_rollout_does_not_mutate_caller_tensors`.
+
+- **Given:** Initial history and target tensors retained by the caller.
+- **When:** Evaluate the rollout and then backpropagate its objective.
+- **Expect:** Both supplied tensors remain exactly equal to their saved values.
+- **Why:** Sliding the history must not overwrite scientific observations or future labels.
+
+### RLO02k — test_rollout_does_not_change_model_mode
+
+This test aims to verify that rollout_objective preserves training or evaluation mode.
+
+Method: `RolloutMeaningTests.test_rollout_does_not_change_model_mode`.
+
+- **Given:** The adapter and model explicitly placed in training or evaluation mode.
+- **When:** Evaluate the rollout.
+- **Expect:** Every module retains its original mode.
+- **Why:** Loss evaluation must not silently change dropout or other model behavior.
+
+### RLO02l — test_rollout_does_not_run_backward_or_update_parameters
+
+This test aims to verify that rollout_objective only constructs the differentiable objective.
+
+Method: `RolloutMeaningTests.test_rollout_does_not_run_backward_or_update_parameters`.
+
+- **Given:** A scalar model with no accumulated parameter gradient.
+- **When:** Evaluate the rollout without calling backward.
+- **Expect:** Its weight remains two and its gradient remains None.
+- **Why:** Lightning must retain sole control of accumulation and optimizer updates.
+
+### RLO03a — test_parameter_gradient_reaches_every_feedback_step
+
+This test aims to verify that rollout_objective differentiates through earlier predictions.
+
+Method: `RolloutGradientTests.test_parameter_gradient_reaches_every_feedback_step`.
+
+- **Given:** x0=1, prediction recurrence x_next=a*x and a=2 against three zero targets.
+- **When:** Backpropagate the summed MSE a^2+a^4+a^6.
+- **Expect:** Parameter gradient 2a+4a^3+6a^5=228 exactly.
+- **Why:** Detaching feedback would remove the indirect dependence of later frames on a.
+
+### RLO03b — test_input_gradient_reaches_the_initial_history
+
+This test aims to verify that rollout_objective retains the initial history's derivative.
+
+Method: `RolloutGradientTests.test_input_gradient_reaches_the_initial_history`.
+
+- **Given:** Initial scalar x=1 requires gradients and recurrence multiplies by two.
+- **When:** Backpropagate x^2*(4+16+64).
+- **Expect:** The initial-input gradient is 168 exactly.
+- **Why:** Repacking or checkpointing must not detach the observed context from the graph.
+
+### RLO03c — test_one_step_matches_existing_loss_terms
+
+This test aims to verify that a one-frame rollout preserves the existing objective values.
+
+Method: `RolloutGradientTests.test_one_step_matches_existing_loss_terms`.
+
+- **Given:** An LFNO with active transport and both nonzero penalty weights.
+- **When:** Compare horizon-one rollout with the ordinary prediction-and-loss calculation.
+- **Expect:** Predictions and all four component scalars agree exactly.
+- **Why:** Adding a temporal loop must not change the existing per-frame mathematical objective.
+
+### RLO03d — test_one_step_matches_existing_parameter_gradients
+
+This test aims to verify that a one-frame rollout preserves existing parameter gradients.
+
+Method: `RolloutGradientTests.test_one_step_matches_existing_parameter_gradients`.
+
+- **Given:** Identical LFNO models with active transport and weights 0.2 and 0.001.
+- **When:** Differentiate the ordinary objective and the horizon-one rollout separately.
+- **Expect:** Every corresponding parameter gradient agrees within float32 rounding.
+- **Why:** Numerical loss agreement alone does not establish an equivalent learning signal.
+
+### RLO03e — test_checkpointing_preserves_real_model_predictions
+
+This test aims to verify that activation checkpointing preserves actual operator predictions.
+
+Method: `RolloutGradientTests.test_checkpointing_preserves_real_model_predictions`.
+
+- **Given:** Identical FNO, SNO, LSNO and LFNO models, including representative U and IU variants.
+- **When:** Forecast three frames with and without per-step checkpointing.
+- **Expect:** Every returned prediction and objective scalar agrees exactly.
+- **Why:** The memory-saving execution path must implement the same autoregressive model.
+
+### RLO03f — test_checkpointing_preserves_real_model_parameter_gradients
+
+This test aims to verify that checkpoint recomputation preserves actual operator gradients.
+
+Method: `RolloutGradientTests.test_checkpointing_preserves_real_model_parameter_gradients`.
+
+- **Given:** Identical FNO, SNO, LSNO and LFNO models, including U-FNO and IU-LSNO.
+- **When:** Differentiate three-frame objectives with checkpointing enabled or disabled.
+- **Expect:** Every corresponding parameter gradient agrees at rtol 1e-5 and atol 1e-7.
+- **Why:** FFTs, transport sampling and shared IU parameters must all survive recomputation correctly.
+
+### RLO03g — test_checkpointing_preserves_stochastic_gradients_and_rng
+
+This test aims to verify that checkpoint recomputation preserves dropout masks and RNG state.
+
+Method: `RolloutGradientTests.test_checkpointing_preserves_stochastic_gradients_and_rng`.
+
+- **Given:** Identical dropout models and a shared RNG state before each three-frame rollout.
+- **When:** Backpropagate with checkpointing disabled and enabled.
+- **Expect:** Predictions, parameter gradients and final RNG states agree exactly.
+- **Why:** New masks during recomputation would differentiate another model and consume extra randomness.
+
+### RLO03h — test_no_grad_context_returns_nondifferentiable_outputs
+
+This test aims to verify that rollout_objective respects an outer no-grad context.
+
+Method: `RolloutGradientTests.test_no_grad_context_returns_nondifferentiable_outputs`.
+
+- **Given:** A model with trainable parameters and a caller using torch.no_grad.
+- **When:** Evaluate a rollout with the default checkpoint setting.
+- **Expect:** Predictions and all terms have no gradient graph and retain their analytical values.
+- **Why:** Validation callers must control gradient recording without changing the objective API.
+
+### RLO03i — test_default_checkpointing_recomputes_during_backward
+
+This test aims to verify that rollout_objective enables recomputation by default.
+
+Method: `RolloutGradientTests.test_default_checkpointing_recomputes_during_backward`.
+
+- **Given:** A three-step scalar recurrence with model forward calls counted.
+- **When:** Evaluate the default rollout and backpropagate its loss.
+- **Expect:** Three forwards predict the frames and backward invokes additional forwards.
+- **Why:** Equality with ordinary autograd alone would not prove activation checkpointing is used.
+
+### RLO03j — test_disabled_checkpointing_does_not_recompute
+
+This test aims to verify that checkpoint_steps=False avoids model recomputation.
+
+Method: `RolloutGradientTests.test_disabled_checkpointing_does_not_recompute`.
+
+- **Given:** A three-step scalar recurrence with model forward calls counted.
+- **When:** Evaluate an uncheckpointed rollout and backpropagate its loss.
+- **Expect:** The total number of model forwards remains exactly three.
+- **Why:** The explicit setting must let callers trade memory for recomputation cost.
+
+## test_rollout_configuration.py
+
+### RLC01a — test_default_training_remains_one_step
+
+This test aims to verify that absent rollout settings preserve one-step training.
+
+Method: `RolloutConfigurationTests.test_default_training_remains_one_step`.
+
+- **Given:** An experiment without training mode or horizon.
+- **When:** Resolve its JSON configuration.
+- **Expect:** mode is one_step and horizon is None.
+- **Why:** Existing pair-based experiments must not silently become trajectory training.
+
+### RLC01b — test_rollout_requires_an_explicit_integer_horizon
+
+This test aims to verify that rollout configuration rejects an absent or coerced horizon.
+
+Method: `RolloutConfigurationTests.test_rollout_requires_an_explicit_integer_horizon`.
+
+- **Given:** Rollout mode with horizon None, True, 3.0 or '3'.
+- **When:** Resolve each experiment.
+- **Expect:** TypeError naming training.horizon.
+- **Why:** The number of forecast steps must be an explicit integer rather than guessed.
+
+### RLC01c — test_rollout_rejects_nonpositive_horizon
+
+This test aims to verify that rollout configuration requires at least one forecast step.
+
+Method: `RolloutConfigurationTests.test_rollout_rejects_nonpositive_horizon`.
+
+- **Given:** Rollout horizons zero and minus one.
+- **When:** Resolve the experiment settings.
+- **Expect:** ValueError naming training.horizon.
+- **Why:** An empty training objective would permit a fit without predictions.
+
+### RLC01d — test_one_step_rejects_unused_horizon
+
+This test aims to verify that one-step configuration refuses an unused forecast horizon.
+
+Method: `RolloutConfigurationTests.test_one_step_rejects_unused_horizon`.
+
+- **Given:** One-step mode with horizon three.
+- **When:** Resolve the configuration.
+- **Expect:** ValueError explaining that horizon requires rollout mode.
+- **Why:** Silently ignoring a requested sequence length would train another task.
+
+### RLC01e — test_unknown_mode_is_rejected
+
+This test aims to verify that configuration refuses unknown training modes.
+
+Method: `RolloutConfigurationTests.test_unknown_mode_is_rejected`.
+
+- **Given:** Modes teacher, Rollout and None.
+- **When:** Resolve each request.
+- **Expect:** ValueError naming training.mode.
+- **Why:** A typo must not choose an implicit training policy.
+
+### RLC01f — test_checkpoint_setting_requires_boolean
+
+This test aims to verify that configuration rejects nonboolean checkpoint switches.
+
+Method: `RolloutConfigurationTests.test_checkpoint_setting_requires_boolean`.
+
+- **Given:** checkpoint_steps values 0, 1, 'false' and None.
+- **When:** Resolve each request.
+- **Expect:** TypeError naming training.checkpoint_steps.
+- **Why:** A string or numeric flag must not silently change memory and recomputation behavior.
+
+### RLC01g — test_portable_config_retains_rollout_settings
+
+This test aims to verify that portable experiment settings retain the complete rollout recipe.
+
+Method: `RolloutConfigurationTests.test_portable_config_retains_rollout_settings`.
+
+- **Given:** Rollout horizon three with checkpointing explicitly disabled.
+- **When:** Save portable settings and resolve them again from another directory.
+- **Expect:** All training settings exactly match the original resolved request.
+- **Why:** Moving an experiment must not change its objective or activation-memory policy.
+
+### RLC01h — test_checkpointing_defaults_to_enabled
+
+This test aims to verify that configured rollout enables activation checkpointing by default.
+
+Method: `RolloutConfigurationTests.test_checkpointing_defaults_to_enabled`.
+
+- **Given:** Rollout mode and horizon three without a checkpoint switch.
+- **When:** Resolve the training settings.
+- **Expect:** checkpoint_steps is True.
+- **Why:** Long differentiable forecasts need the declared default recomputation policy.
+
+### RLC01i — test_relative_l2_can_be_selected_from_json
+
+This test aims to verify that JSON can select the implemented relative-L2 objective.
+
+Method: `RolloutConfigurationTests.test_relative_l2_can_be_selected_from_json`.
+
+- **Given:** Rollout mode, horizon three and loss relative_l2.
+- **When:** Resolve the configuration.
+- **Expect:** The resolved loss remains relative_l2.
+- **Why:** The configuration path must expose the same task objective as the Python adapter.
+
+### RLC01j — test_relative_l2_plot_keeps_saved_values
+
+This test aims to verify that relative-L2 plots preserve their recorded values and label.
+
+Method: `RolloutConfigurationTests.test_relative_l2_plot_keeps_saved_values`.
+
+- **Given:** CSV train loss 0.5 and validation loss 0.75 at epoch zero.
+- **When:** Plot with loss relative_l2.
+- **Expect:** The same numerical values and the axis label Relative L2 error.
+- **Why:** Enabling the objective in JSON must not fail during final artifact rendering.
+
+### RLC02a — test_campaign_propagates_rollout_recipe
+
+This test aims to verify that every campaign fit uses the explicit 30-frame rollout recipe.
+
+Method: `RolloutConfigurationTests.test_campaign_propagates_rollout_recipe`.
+
+- **Given:** The checked-in 15-case four-model campaign with ten-frame histories.
+- **When:** Expand its run configurations.
+- **Expect:** Every run has rollout mode, horizon 30, checkpointing enabled and batch size four.
+- **Why:** Model comparisons must use the same training sequence and batch interpretation.
+
+### RLC02b — test_prepared_campaign_has_exact_disjoint_role_counts
+
+This test aims to verify that the campaign saves disjoint 32/16/16 whole-trajectory roles.
+
+Method: `RolloutConfigurationTests.test_prepared_campaign_has_exact_disjoint_role_counts`.
+
+- **Given:** The example's 64-record holdout, reduced to one small diffusion case for runtime.
+- **When:** Prepare its actual Datum arrays and reload the saved fold.
+- **Expect:** Exactly 32 train, 16 validation and 16 test groups with pairwise empty intersections.
+- **Why:** Batch arithmetic must not be achieved by assigning related data to different roles.
+
+### RLC02c — test_campaign_rejects_forecast_beyond_declared_frames
+
+This test aims to verify that benchmark expansion rejects an impossible rollout before generation.
+
+Method: `RolloutConfigurationTests.test_campaign_rejects_forecast_beyond_declared_frames`.
+
+- **Given:** The 100-frame example with history ten and requested horizon 91.
+- **When:** Expand the benchmark without executing simulations.
+- **Expect:** ValueError identifying the need for at least 101 frames.
+- **Why:** Dry-run validation must catch a costly campaign's impossible temporal request.
+
+## test_rollout_run.py
+
+### RLR01a — test_joint_roles_have_different_sample_units
+
+This test aims to verify that configured rollout selects one train sequence and all validation windows.
+
+Method: `RolloutDataWiringTests.test_joint_roles_have_different_sample_units`.
+
+- **Given:** One four-frame trajectory in each role, history two and horizon two.
+- **When:** Construct joint datasets.
+- **Expect:** One training sequence targets frames two and three; two validation windows target them separately.
+- **Why:** Enabling rollout must not silently replace the existing validation task.
+
+### RLR01b — test_test_fields_are_never_sliced_for_joint_training
+
+This test aims to verify that joint data construction never reads test fields.
+
+Method: `RolloutDataWiringTests.test_test_fields_are_never_sliced_for_joint_training`.
+
+- **Given:** A test record whose fields raise immediately on access.
+- **When:** Construct training and validation datasets.
+- **Expect:** Both datasets are created without triggering the test sentinel.
+- **Why:** Held-out test observations must not enter either fitting or checkpoint selection.
+
+### RLR01c — test_changing_validation_values_cannot_change_train_sequences
+
+This test aims to verify that validation values cannot influence training sequences.
+
+Method: `RolloutDataWiringTests.test_changing_validation_values_cannot_change_train_sequences`.
+
+- **Given:** Two catalogs differing only by adding 10000 to every validation value.
+- **When:** Build the joint datasets from each catalog.
+- **Expect:** Training inputs and targets are exactly equal.
+- **Why:** Mixing roles before constructing sequences would leak held-out observations.
+
+### RLR01d — test_group_conflict_fails_before_any_field_access
+
+This test aims to verify that joint data construction rechecks saved group separation before fields.
+
+Method: `RolloutDataWiringTests.test_group_conflict_fails_before_any_field_access`.
+
+- **Given:** A saved fold whose validation references were deliberately mutated to include a training group.
+- **When:** Construct datasets from unreadable record fields.
+- **Expect:** ValueError for group overlap rather than any sentinel field access.
+- **Why:** Rollout wiring must retain the existing defense against related trajectories crossing roles.
+
+### RLR01e — test_validation_physical_units_must_match_training
+
+This test aims to verify that separately sliced roles must agree on physical units.
+
+Method: `RolloutDataWiringTests.test_validation_physical_units_must_match_training`.
+
+- **Given:** Training uses unit 1 and validation uses unit m.
+- **When:** Build rollout training and one-step validation datasets.
+- **Expect:** ValueError identifying different channels, grid or units.
+- **Why:** Separate slicing calls must not bypass cross-role scientific-field consistency.
+
+### RLR01f — test_train_only_selection_does_not_read_validation_fields
+
+This test aims to verify that train-only data selection does not read either held-out role.
+
+Method: `RolloutDataWiringTests.test_train_only_selection_does_not_read_validation_fields`.
+
+- **Given:** Both validation and test fields deliberately raise on access.
+- **When:** Select only training sequences.
+- **Expect:** One training sample is constructed without field access failures.
+- **Why:** Train-only stages must not require held-out observations for slicing.
+
+### RLR02a — test_joint_optimizer_steps_count_trajectory_batches
+
+This test aims to verify that configured rollout updates once for a two-trajectory batch.
+
+Method: `ConfiguredRolloutRunTests.test_joint_optimizer_steps_count_trajectory_batches`.
+
+- **Given:** Two training trajectories, three forecast frames each and batch size two.
+- **When:** Complete one joint epoch for FNO and LFNO.
+- **Expect:** Each result reports global_step one, rather than three window updates.
+- **Why:** Rollout batch size must count complete sequences, not flattened target frames.
+
+### RLR02b — test_metadata_distinguishes_sequence_and_window_shapes
+
+This test aims to verify that run metadata records role-specific sample units and shapes.
+
+Method: `ConfiguredRolloutRunTests.test_metadata_distinguishes_sequence_and_window_shapes`.
+
+- **Given:** Joint rollout history two and horizon three on scalar 8-by-8 fields.
+- **When:** Read the actual run.json data summary.
+- **Expect:** Train has two trajectory samples with targets (3,1,8,8); validation has six windows with targets (1,8,8).
+- **Why:** Saved provenance must make differing train and validation batch semantics explicit.
+
+### RLR02c — test_saved_sample_identities_match_only_their_roles
+
+This test aims to verify that every saved rollout sample belongs exclusively to its declared role.
+
+Method: `ConfiguredRolloutRunTests.test_saved_sample_identities_match_only_their_roles`.
+
+- **Given:** Real generated preparations with distinct train, validation and test memberships.
+- **When:** Compare the recorded sample manifest with each saved fold role.
+- **Expect:** Sample record and group IDs exactly cover their own role and never a different role.
+- **Why:** Complete run wiring must retain the slicer's scientific identity protection.
+
+### RLR02d — test_csv_saves_sums_and_per_step_training_components
+
+This test aims to verify that configured rollout persists explicitly reduced loss components.
+
+Method: `ConfiguredRolloutRunTests.test_csv_saves_sums_and_per_step_training_components`.
+
+- **Given:** Three-step FNO and LFNO fits with saved CSV metrics.
+- **When:** Read each epoch's summed and per-step training values.
+- **Expect:** Every summed component equals three times its per-step mean within float32 tolerance.
+- **Why:** Logged means must not silently change the summed objective used for optimization.
+
+### RLR02e — test_selected_checkpoint_uses_independent_one_step_validation
+
+This test aims to verify that checkpoint selection still uses all one-step validation windows.
+
+Method: `ConfiguredRolloutRunTests.test_selected_checkpoint_uses_independent_one_step_validation`.
+
+- **Given:** Completed FNO and LFNO rollout experiments with saved best checkpoints.
+- **When:** Reload each checkpoint and independently average its one-step objective on validation windows.
+- **Expect:** The result equals best_validation_loss within float32 reduction tolerance.
+- **Why:** Wiring rollout must not replace or contaminate the requested validation criterion.
+
+### RLR02f — test_pretraining_remains_train_only_one_step
+
+This test aims to verify that transport pretraining keeps all train windows despite joint rollout mode.
+
+Method: `ConfiguredRolloutRunTests.test_pretraining_remains_train_only_one_step`.
+
+- **Given:** LFNO with one transport epoch before a three-frame joint rollout.
+- **When:** Read pretraining's actual sample manifest and completed result.
+- **Expect:** Only train exists, it has six one-step windows, and pretraining performs three batch updates.
+- **Why:** Warm-up must not consume validation data or silently adopt the joint rollout objective.
+
+### RLR02g — test_checkpoints_retain_training_rollout_settings
+
+This test aims to verify that saved model checkpoints retain the exact rollout policy.
+
+Method: `ConfiguredRolloutRunTests.test_checkpoints_retain_training_rollout_settings`.
+
+- **Given:** Real configured FNO and LFNO training checkpoints.
+- **When:** Inspect training_configuration in each saved checkpoint.
+- **Expect:** mode rollout, horizon three and checkpoint_steps True agree with the portable JSON.
+- **Why:** Later model reconstruction and resume must know the sequence objective that produced weights.
+
+### RLR02h — test_rollout_plot_names_different_temporal_reductions
+
+This test aims to verify that saved rollout plots identify the distinct train and validation reductions.
+
+Method: `ConfiguredRolloutRunTests.test_rollout_plot_names_different_temporal_reductions`.
+
+- **Given:** Real metrics from a completed three-frame rollout fit.
+- **When:** Render the plot with figure saving intercepted to inspect its labels.
+- **Expect:** Train is labeled a forecast-step sum and validation a one-step mean.
+- **Why:** Presenting both curves as comparable mean errors would misstate their scales.
+
+### RLR03a — test_failed_pretraining_restores_rollout_mode
+
+This test aims to verify that a failed transport stage restores the requested joint data mode.
+
+Method: `RolloutFailureTests.test_failed_pretraining_restores_rollout_mode`.
+
+- **Given:** A rollout data module and a pretraining Trainer deliberately failing in fit.
+- **When:** Execute transport pretraining and propagate the intentional failure.
+- **Expect:** The data module returns to rollout mode.
+- **Why:** A failure must not leave later reuse silently slicing one-step training windows.
+
+### RLR03b — test_insufficient_training_frames_fail_before_fit
+
+This test aims to verify that configured rollout refuses an impossible horizon before generation.
+
+Method: `RolloutFailureTests.test_insufficient_training_frames_fail_before_fit`.
+
+- **Given:** Five-frame trajectories, history two and requested horizon four.
+- **When:** Run the experiment.
+- **Expect:** ValueError describing six required frames and no output directory.
+- **Why:** The runner must not spend simulation time on an impossible sequence request.
+
+### RLR04a — test_shared_worker_uses_configured_rollout
+
+This test aims to verify that the shared-data benchmark worker fits trajectory rollouts.
+
+Method: `SharedRolloutBenchmarkTests.test_shared_worker_uses_configured_rollout`.
+
+- **Given:** One small shared diffusion preparation and FNO with history two and horizon three.
+- **When:** Publish the benchmark config and train its worker.
+- **Expect:** One update from two trajectory samples and an owned completed result referencing the shared data.
+- **Why:** Standalone runner support alone would leave the all-problems campaign on the old path.
+
+### RLR05a — test_distributed_rollout_counts_synchronized_updates
+
+This test aims to verify that two distributed launch paths perform the intended rollout update count.
+
+Method: `DistributedRolloutRunTests.test_distributed_rollout_counts_synchronized_updates`.
+
+- **Given:** Two training trajectories, two CPU ranks, batch size one and three forecast frames.
+- **When:** Fit LFNO through transport pretraining and one joint epoch with activation checkpointing.
+- **Expect:** Both launchers report one joint update and world size two.
+- **Why:** Forecast steps must not become separate optimizer updates or unsynchronized local fits.
+
+### RLR05b — test_distributed_rollout_replicas_remain_equal
+
+This test aims to verify that checkpointed rollout backward synchronizes all model replicas.
+
+Method: `DistributedRolloutRunTests.test_distributed_rollout_replicas_remain_equal`.
+
+- **Given:** Two ranks process different trajectory sequences after transport pretraining.
+- **When:** Compare final parameter digests recorded by actual callbacks for both launchers.
+- **Expect:** Every rank has exactly the same complete parameter digest.
+- **Why:** Successful process completion alone does not establish correct DDP gradient synchronization.
+
+### RLR05c — test_distributed_two_stage_run_prepares_data_once
+
+This test aims to verify that distributed rollout and pretraining share one rank-zero preparation.
+
+Method: `DistributedRolloutRunTests.test_distributed_two_stage_run_prepares_data_once`.
+
+- **Given:** Both stages run under Lightning-owned or external torchrun workers.
+- **When:** Inspect the instrumented actual generation calls.
+- **Expect:** Exactly one preparation call, from global rank zero, per experiment.
+- **Why:** The new training mode must not regenerate data for each stage or rank.
+
+## test_rollout_training.py
+
+### RLT01a — test_default_mode_preserves_one_step_training
+
+This test aims to verify that OperatorModule still defaults to one-step training.
+
+Method: `RolloutModeConfigurationTests.test_default_mode_preserves_one_step_training`.
+
+- **Given:** A scalar model and no rollout settings.
+- **When:** Construct OperatorModule.
+- **Expect:** mode is one_step, horizon is None and checkpoint_steps is True.
+- **Why:** Existing paired-frame callers must not silently become sequence trainers.
+
+### RLT01b — test_mode_requires_an_explicit_supported_name
+
+This test aims to verify that OperatorModule rejects unsupported training mode names.
+
+Method: `RolloutModeConfigurationTests.test_mode_requires_an_explicit_supported_name`.
+
+- **Given:** Modes None, True, rollout_training, an empty string or a list.
+- **When:** Construct OperatorModule.
+- **Expect:** ValueError identifies mode.
+- **Why:** An ambiguous mode must not silently choose a different optimization task.
+
+### RLT01c — test_rollout_horizon_requires_an_explicit_integer
+
+This test aims to verify that rollout mode requires an integer horizon.
+
+Method: `RolloutModeConfigurationTests.test_rollout_horizon_requires_an_explicit_integer`.
+
+- **Given:** Horizons None, True, 3.0 or the string 3.
+- **When:** Construct a rollout OperatorModule.
+- **Expect:** TypeError identifies horizon.
+- **Why:** Forecast length must be explicit and cannot be guessed from each batch.
+
+### RLT01d — test_rollout_horizon_must_be_positive
+
+This test aims to verify that rollout mode rejects nonpositive horizons.
+
+Method: `RolloutModeConfigurationTests.test_rollout_horizon_must_be_positive`.
+
+- **Given:** Horizons zero and minus one.
+- **When:** Construct a rollout OperatorModule.
+- **Expect:** ValueError identifies horizon.
+- **Why:** Every rollout training sample must contribute at least one forecast loss.
+
+### RLT01e — test_one_step_mode_rejects_a_rollout_horizon
+
+This test aims to verify that one-step mode rejects a supplied horizon.
+
+Method: `RolloutModeConfigurationTests.test_one_step_mode_rejects_a_rollout_horizon`.
+
+- **Given:** One-step mode with horizon three.
+- **When:** Construct OperatorModule.
+- **Expect:** ValueError explains that horizon requires rollout mode.
+- **Why:** An ignored horizon would misrepresent the requested training objective.
+
+### RLT01f — test_checkpoint_setting_requires_a_boolean
+
+This test aims to verify that OperatorModule requires a boolean checkpoint setting.
+
+Method: `RolloutModeConfigurationTests.test_checkpoint_setting_requires_a_boolean`.
+
+- **Given:** checkpoint_steps set to None, zero, one or a string.
+- **When:** Construct a rollout OperatorModule.
+- **Expect:** TypeError identifies checkpoint_steps.
+- **Why:** Saving an implicitly coerced switch would obscure memory and recomputation behavior.
+
+### RLT02a — test_training_step_returns_the_temporal_sum
+
+This test aims to verify that training_step optimizes summed forecast losses.
+
+Method: `RolloutTrainingDispatchTests.test_training_step_returns_the_temporal_sum`.
+
+- **Given:** A model doubling one through three steps against zero targets.
+- **When:** Call training_step in rollout mode.
+- **Expect:** The returned MSE is 4 + 16 + 64 = 84, not its time average.
+- **Why:** Lightning must optimize the declared rollout objective rather than one final frame.
+
+### RLT02b — test_training_step_keeps_gradients_through_feedback
+
+This test aims to verify that training_step preserves the entire rollout graph.
+
+Method: `RolloutTrainingDispatchTests.test_training_step_keeps_gradients_through_feedback`.
+
+- **Given:** Scale a=2, input one, three zero targets and loss a^2+a^4+a^6.
+- **When:** Backpropagate the loss returned by rollout training_step.
+- **Expect:** The scalar derivative is 2a+4a^3+6a^5 = 228.
+- **Why:** Detaching earlier forecasts would silently change the training recipe.
+
+### RLT02c — test_training_step_rejects_a_mismatched_horizon_before_forward
+
+This test aims to verify that training_step rejects a changed sequence length.
+
+Method: `RolloutTrainingDispatchTests.test_training_step_rejects_a_mismatched_horizon_before_forward`.
+
+- **Given:** Configured horizon three but only two future targets.
+- **When:** Call training_step with a mocked model that must not run.
+- **Expect:** ValueError identifies horizon and the model is never called.
+- **Why:** Varying the forecast sum would change loss scale and invalidate saved settings.
+
+### RLT02d — test_training_step_requires_an_input_target_pair
+
+This test aims to verify that rollout training_step requires a two-item batch.
+
+Method: `RolloutTrainingDispatchTests.test_training_step_requires_an_input_target_pair`.
+
+- **Given:** None, an empty list, a one-item tuple or a dictionary as batch.
+- **When:** Call training_step with a model that must not run.
+- **Expect:** ValueError identifies the batch pair before model execution.
+- **Why:** Incorrect loader output must not reach an operator with guessed fields.
+
+### RLT02e — test_training_step_rejects_one_frame_targets_in_rollout_mode
+
+This test aims to verify that rollout training_step requires a target time axis.
+
+Method: `RolloutTrainingDispatchTests.test_training_step_rejects_one_frame_targets_in_rollout_mode`.
+
+- **Given:** A BCHW target tensor instead of (batch, horizon, channels, height, width).
+- **When:** Call rollout training_step with a model that must not run.
+- **Expect:** ValueError describes the five-axis target shape before forward.
+- **Why:** A spatial dimension must never be mistaken for the forecast horizon.
+
+### RLT02f — test_training_step_passes_the_saved_checkpoint_policy
+
+This test aims to verify that training_step uses its saved checkpoint_steps setting.
+
+Method: `RolloutTrainingDispatchTests.test_training_step_passes_the_saved_checkpoint_policy`.
+
+- **Given:** Rollout modules configured with checkpoint_steps False and True.
+- **When:** Call training_step while observing rollout_objective's arguments.
+- **Expect:** Each call receives exactly its configured boolean.
+- **Why:** Configuration must control the actual activation-memory policy.
+
+### RLT02g — test_training_step_logs_summed_and_per_step_components
+
+This test aims to verify that rollout training logs every raw term and its time mean.
+
+Method: `RolloutTrainingDispatchTests.test_training_step_logs_summed_and_per_step_components`.
+
+- **Given:** Two forecasts whose task, alignment and velocity sums are 20, 45 and 80, with weights 0.2 and 0.001; the weighted total is 29.08.
+- **When:** Call training_step on an LFNO diagnostic forward with mocked logging.
+- **Expect:** Four train metrics retain those sums and four *_per_step metrics divide by two.
+- **Why:** Task and transport behavior must remain inspectable independently of forecast length.
+
+### RLT02h — test_rollout_logs_use_trajectory_weighting_and_rank_synchronization
+
+This test aims to verify that rollout epoch logs count trajectories and synchronize ranks.
+
+Method: `RolloutTrainingDispatchTests.test_rollout_logs_use_trajectory_weighting_and_rank_synchronization`.
+
+- **Given:** Two trajectories with three future frames each.
+- **When:** Call rollout training_step while recording log options.
+- **Expect:** Every metric uses batch_size=2, on_epoch=True, on_step=False and sync_dist=True.
+- **Why:** Counting six frames as six independent samples would distort partial-batch epoch means.
+
+### RLT02i — test_rollout_mode_keeps_validation_one_step
+
+This test aims to verify that rollout mode preserves the one-step validation objective.
+
+Method: `RolloutTrainingDispatchTests.test_rollout_mode_keeps_validation_one_step`.
+
+- **Given:** A scale-two rollout module with horizon three and one-frame zero targets.
+- **When:** Call validation_step with input one.
+- **Expect:** val_loss is 4 with four one-step metrics and no per-step rollout metrics.
+- **Why:** Checkpoint selection and validation scheduling must retain their established meaning.
+
+### RLT02j — test_validation_rejects_rollout_targets
+
+This test aims to verify that validation_step rejects sequence targets.
+
+Method: `RolloutTrainingDispatchTests.test_validation_rejects_rollout_targets`.
+
+- **Given:** A rollout module and five-axis future-sequence targets.
+- **When:** Call validation_step with a model that must not run.
+- **Expect:** ValueError before model execution.
+- **Why:** Accidentally routing the training sequence loader into validation must fail visibly.
+
+### RLT03a — test_lightning_applies_the_analytical_rollout_gradient
+
+This test aims to verify that Lightning updates parameters from the full rollout derivative.
+
+Method: `RolloutLightningFitTests.test_lightning_applies_the_analytical_rollout_gradient`.
+
+- **Given:** Scale two, three zero targets, and an SGD optimizer with learning rate 0.001.
+- **When:** Fit one batch for one epoch with activation checkpointing enabled.
+- **Expect:** The scalar becomes 2 - 0.001*228 = 1.772 within float32 rounding.
+- **Why:** A correct standalone objective must also reach Lightning's automatic backward and step.
+
+### RLT03b — test_lightning_weights_rollout_epoch_metrics_by_trajectory_count
+
+This test aims to verify that Lightning computes trajectory-weighted rollout epoch means.
+
+Method: `RolloutLightningFitTests.test_lightning_weights_rollout_epoch_metrics_by_trajectory_count`.
+
+- **Given:** Three trajectories starting at 1, 2 and 3, scale one, three zero targets, batches of two and one, and a zero-learning-rate optimizer to hold predictions fixed.
+- **When:** Fit one epoch and read train_loss.
+- **Expect:** The epoch mean is 3*(1+4+9)/3 = 14 rather than the unweighted batch mean 17.25.
+- **Why:** The final short trajectory batch must not receive the same weight as a full batch.
+
+### RLT03c — test_lightning_fits_each_operator_family_with_rollout
+
+This test aims to verify that Lightning can optimize every operator family through feedback.
+
+Method: `RolloutLightningFitTests.test_lightning_fits_each_operator_family_with_rollout`.
+
+- **Given:** Tiny FNO, SNO, LSNO and LFNO models; two-frame forecasts; nonzero transport coefficients for Lagrangian models; and independent one-step validation pairs.
+- **When:** Fit each model for one CPU epoch with checkpointed rollout training.
+- **Expect:** At least one parameter changes and both train_loss and val_loss stay finite.
+- **Why:** Native complex spectral parameters and transport diagnostics must work in the actual loop.
+
+### RLT04a — test_checkpoint_restores_rollout_settings
+
+This test aims to verify that checkpoint loading restores the rollout training declaration.
+
+Method: `RolloutCheckpointTests.test_checkpoint_restores_rollout_settings`.
+
+- **Given:** A trained rollout checkpoint with horizon three and activation checkpointing disabled.
+- **When:** Load it into a newly supplied scalar model without setting overrides.
+- **Expect:** mode, horizon and checkpoint_steps retain their saved values.
+- **Why:** Reconstructed training must use the same sequence length and memory policy.
+
+### RLT04b — test_checkpoint_rejects_a_changed_mode
+
+This test aims to verify that checkpoint loading rejects a changed training mode.
+
+Method: `RolloutCheckpointTests.test_checkpoint_rejects_a_changed_mode`.
+
+- **Given:** Saved rollout settings and a new one-step module.
+- **When:** Call the checkpoint-load hook.
+- **Expect:** ValueError identifies mode.
+- **Why:** Full resume must not silently replace sequence optimization with paired-frame training.
+
+### RLT04c — test_checkpoint_rejects_a_changed_horizon
+
+This test aims to verify that full Lightning resume rejects a changed horizon.
+
+Method: `RolloutCheckpointTests.test_checkpoint_rejects_a_changed_horizon`.
+
+- **Given:** A trained horizon-three checkpoint and a new rollout module with horizon two.
+- **When:** Resume Trainer.fit from that checkpoint.
+- **Expect:** ValueError identifies horizon before training continues.
+- **Why:** Full resume must retain the accumulated forecast objective's length and scale.
+
+### RLT04d — test_checkpoint_rejects_a_changed_activation_checkpoint_policy
+
+This test aims to verify that checkpoint loading rejects changed activation checkpointing.
+
+Method: `RolloutCheckpointTests.test_checkpoint_rejects_a_changed_activation_checkpoint_policy`.
+
+- **Given:** Saved checkpoint_steps=False and a new module with checkpoint_steps=True.
+- **When:** Call the checkpoint-load hook.
+- **Expect:** ValueError identifies checkpoint_steps.
+- **Why:** Full resume must not silently change the recorded execution policy.
+
+### RLT04e — test_checkpoint_requires_each_saved_rollout_setting
+
+This test aims to verify that checkpoint loading requires explicit saved rollout settings.
+
+Method: `RolloutCheckpointTests.test_checkpoint_requires_each_saved_rollout_setting`.
+
+- **Given:** A one-step checkpoint missing mode, horizon or checkpoint_steps.
+- **When:** Call the checkpoint-load hook for each missing setting.
+- **Expect:** ValueError identifies that setting, including a missing None-valued horizon.
+- **Why:** Missing provenance must not be silently treated as an explicitly chosen default.
+
+### RLT04f — test_full_rollout_resume_matches_uninterrupted_optimization
+
+This test aims to verify that full rollout resume reproduces uninterrupted CPU updates.
+
+Method: `RolloutCheckpointTests.test_full_rollout_resume_matches_uninterrupted_optimization`.
+
+- **Given:** Identical scale-two modules, fixed sequence loaders and AdamW at learning rate 0.001.
+- **When:** Compare three uninterrupted epochs with one epoch followed by a checkpoint resume to three.
+- **Expect:** Final scalar weights match exactly and the optimizer step count is three.
+- **Why:** Saving only model weights would lose the optimizer moments needed for training replay.
+
+## test_decay_policy.py
+
+### OP03a — test_unknown_decay_policy_is_rejected
+
+This test aims to verify that optimizer_config rejects unknown decay policies.
+
+Method: `DecayConfigurationTests.test_unknown_decay_policy_is_rejected`.
+
+- **Given:** Adam and AdamW with decay_policy='none', 'All', '', None, True or a list.
+- **When:** Resolve each optimizer configuration.
+- **Expect:** ValueError naming decay_policy for every value.
+- **Why:** A misspelled policy must not silently change which parameters are regularized.
+
+### OP03b — test_weight_decay_requires_real_numbers_for_both_optimizers
+
+This test aims to verify that optimizer_config rejects ambiguous decay coefficient types.
+
+Method: `DecayConfigurationTests.test_weight_decay_requires_real_numbers_for_both_optimizers`.
+
+- **Given:** Adam and AdamW with weight_decay=True, '0.2', None or a complex number.
+- **When:** Resolve each configuration.
+- **Expect:** TypeError naming weight_decay.
+- **Why:** Coupled and decoupled coefficients must both be explicit real numbers.
+
+### OP03c — test_weight_decay_is_finite_and_nonnegative_for_both_optimizers
+
+This test aims to verify that optimizer_config refuses negative or nonfinite decay.
+
+Method: `DecayConfigurationTests.test_weight_decay_is_finite_and_nonnegative_for_both_optimizers`.
+
+- **Given:** Adam and AdamW with decay -0.1, NaN or either infinity.
+- **When:** Resolve each configuration.
+- **Expect:** ValueError naming weight_decay.
+- **Why:** Neither anti-regularization nor nonfinite optimizer updates are supported.
+
+### OP03d — test_json_roundtrip_preserves_each_optimizer_decay_policy
+
+This test aims to verify that portable JSON retains the selected optimizer and decay policy.
+
+Method: `DecayConfigurationTests.test_json_roundtrip_preserves_each_optimizer_decay_policy`.
+
+- **Given:** Each Adam/AdamW and all/selective combination with weight_decay=0.2.
+- **When:** Resolve a JSON request, save its portable settings and reload them.
+- **Expect:** The optimizer name, coefficient and policy remain exactly as requested.
+- **Why:** Moving or replaying an experiment must not change its regularization rule.
+
+### OP03e — test_benchmark_expansion_preserves_selected_decay_policy
+
+This test aims to verify that expand_benchmark passes decay settings to every fit.
+
+Method: `DecayConfigurationTests.test_benchmark_expansion_preserves_selected_decay_policy`.
+
+- **Given:** A two-history diffusion benchmark selecting Adam with all-parameter decay 0.2.
+- **When:** Expand the benchmark without preparing data or training.
+- **Expect:** Both fit configurations retain Adam, weight_decay=0.2 and decay_policy='all'.
+- **Why:** A campaign must not override a shared optimization recipe while expanding runs.
+
+### OP04a — test_adam_couples_decay_to_gradient_and_moments
+
+This test aims to verify that Adam adds decay to the gradient before updating moments.
+
+Method: `DecayMathematicsTests.test_adam_couples_decay_to_gradient_and_moments`.
+
+- **Given:** A float64 scalar equal to 2, zero task gradient, lr=0.1 and decay=0.2.
+- **When:** Perform one all-parameter Adam step.
+- **Expect:** Weight 2-0.1*0.4/(0.4+1e-8), first moment 0.04 and second moment 0.00016 within 1e-14.
+- **Why:** Coupled Adam must not accidentally use AdamW's multiplicative shrinkage.
+
+### OP04b — test_adam_coupled_decay_updates_complex_components
+
+This test aims to verify that Adam applies coupled decay independently to complex components.
+
+Method: `DecayMathematicsTests.test_adam_coupled_decay_updates_complex_components`.
+
+- **Given:** A complex128 matrix equal to 2-3j, zero task gradient, lr=0.1 and decay=0.2.
+- **When:** Perform one Adam step with all-parameter decay.
+- **Expect:** Real part 2-0.1*0.4/(0.4+1e-8) and imaginary part -3+0.1*0.6/(0.6+1e-8), within 1e-14.
+- **Why:** Fourier weights must retain both components and the coupled optimization rule.
+
+### OP04c — test_all_policy_decays_every_parameter_category
+
+This test aims to verify that the all policy assigns decay to every trainable parameter category.
+
+Method: `DecayMathematicsTests.test_all_policy_decays_every_parameter_category`.
+
+- **Given:** A matrix, scalar, vector, matrix-shaped bias and LayerNorm affine parameters.
+- **When:** Construct Adam and AdamW with decay_policy='all' and weight_decay=0.2.
+- **Expect:** Every supplied parameter identity receives decay 0.2.
+- **Why:** The all policy must not retain selective exemptions under either optimizer.
+
+### OP04d — test_selective_adam_exempts_biases_normalization_and_gates
+
+This test aims to verify that selective Adam exempts biases, normalization and scalar/vector gates.
+
+Method: `DecayMathematicsTests.test_selective_adam_exempts_biases_normalization_and_gates`.
+
+- **Given:** A matrix, scalar, vector, matrix-shaped bias and LayerNorm affine parameters.
+- **When:** Construct Adam with selective decay 0.2.
+- **Expect:** Only the ordinary matrix receives 0.2; every other supplied parameter receives zero.
+- **Why:** Selective parameter membership must have the same meaning for both decay algorithms.
+
+### OP04e — test_shared_parameters_enter_each_optimizer_once
+
+This test aims to verify that both decay policies register tied parameters only once.
+
+Method: `DecayMathematicsTests.test_shared_parameters_enter_each_optimizer_once`.
+
+- **Given:** Two module attributes referencing the same trainable matrix.
+- **When:** Construct Adam and AdamW under all and selective policies.
+- **Expect:** The combined parameter groups contain exactly one reference to that matrix.
+- **Why:** Duplicate registration would apply repeated optimizer updates to shared weights.
+
+### OP04f — test_frozen_parameters_never_enter_decay_groups
+
+This test aims to verify that neither decay policy registers frozen parameters.
+
+Method: `DecayMathematicsTests.test_frozen_parameters_never_enter_decay_groups`.
+
+- **Given:** One trainable matrix and one frozen matrix.
+- **When:** Construct Adam and AdamW under all and selective policies.
+- **Expect:** Only the trainable matrix appears in optimizer groups.
+- **Why:** Selecting all parameters for decay must still respect explicitly frozen weights.
+
+### OP04g — test_adamw_all_policy_shrinks_a_scalar_without_changing_moments
+
+This test aims to verify that AdamW all-parameter decay shrinks scalar gates outside its moments.
+
+Method: `DecayMathematicsTests.test_adamw_all_policy_shrinks_a_scalar_without_changing_moments`.
+
+- **Given:** A float64 scalar equal to 2, zero task gradient, lr=0.1 and decay=0.2.
+- **When:** Perform one AdamW step with decay_policy='all'.
+- **Expect:** The scalar becomes 1.96 within 1e-14 and both optimizer moments remain zero.
+- **Why:** Removing an exemption must preserve AdamW's decoupled regularization mathematics.
+
+### OP04h — test_zero_decay_preserves_parameters_with_zero_task_gradients
+
+This test aims to verify that zero weight decay disables regularization under every policy.
+
+Method: `DecayMathematicsTests.test_zero_decay_preserves_parameters_with_zero_task_gradients`.
+
+- **Given:** Each documented parameter category with zero task gradients and weight_decay=0.
+- **When:** Step Adam and AdamW under all and selective policies.
+- **Expect:** Every parameter remains exactly equal to its initial value.
+- **Why:** An explicit zero must remain a valid ablation regardless of parameter selection.
+
+### OP04o — test_absent_gradient_skips_decay_and_optimizer_state
+
+This test aims to verify that an unused parameter receives no decay update when its gradient is absent.
+
+Method: `DecayMathematicsTests.test_absent_gradient_skips_decay_and_optimizer_state`.
+
+- **Given:** A trainable matrix of ones with grad=None and weight_decay=0.2.
+- **When:** Step Adam and AdamW under all and selective policies.
+- **Expect:** The matrix stays exactly one and no optimizer state is allocated for it.
+- **Why:** Parameters unused by a task must not be decayed merely because they were registered.
+
+### OP04i — test_decay_policy_resume_matches_uninterrupted_optimizer_progress
+
+This test aims to verify that decay-policy checkpoints resume the exact optimizer and scheduler trajectory.
+
+Method: `DecayResumeTests.test_decay_policy_resume_matches_uninterrupted_optimizer_progress`.
+
+- **Given:** Adam and AdamW with all or selective decay 0.2, a kernel and bias, and StepLR period two.
+- **When:** Compare four uninterrupted epochs with two epochs followed by a checkpoint and two resumed epochs.
+- **Expect:** Weights, optimizer moments, scheduler state and eight completed updates match exactly on CPU.
+- **Why:** Restoring the selected groups and their state is required to continue the same experiment.
+
+### OP04j — test_checkpoint_rejects_changed_decay_policy
+
+This test aims to verify that OperatorModule refuses a checkpoint with a changed decay policy.
+
+Method: `DecayResumeTests.test_checkpoint_rejects_changed_decay_policy`.
+
+- **Given:** Adam and AdamW checkpoints saved with all-parameter decay 0.2.
+- **When:** Load each into an otherwise matching module requesting selective decay.
+- **Expect:** ValueError naming optimizer configuration.
+- **Why:** Resuming with new parameter exemptions would change regularization silently.
+
+### OP04k — test_saved_fit_records_the_executed_optimizer_policy
+
+This test aims to verify that a completed fit records its optimizer policy in configuration and checkpoint artifacts.
+
+Method: `SavedDecayExperimentTests.test_saved_fit_records_the_executed_optimizer_policy`.
+
+- **Given:** A tiny generated FNO experiment with Adam all-parameter decay 0.2 and StepLR.
+- **When:** Complete one CPU epoch and inspect config.json, run.json and the last checkpoint.
+- **Expect:** Every artifact preserves the requested optimizer settings and saved optimizer groups have decay 0.2.
+- **Why:** Evaluation and continuation must identify the regularization rule actually used to fit the weights.
+
+### OP04l — test_saved_fit_records_gradient_clipping
+
+This test aims to verify that experiment artifacts preserve the requested gradient clipping threshold.
+
+Method: `SavedDecayExperimentTests.test_saved_fit_records_gradient_clipping`.
+
+- **Given:** A completed tiny CPU fit requesting gradient_clip_val=0.7.
+- **When:** Read its saved config.json and run.json configuration.
+- **Expect:** Both record gradient_clip_val=0.7.
+- **Why:** Decay comparisons are not reproducible if their clipping setting is omitted from provenance.
+
+### OP04m — test_saved_fit_records_early_stopping
+
+This test aims to verify that experiment artifacts preserve the requested stopping criterion.
+
+Method: `SavedDecayExperimentTests.test_saved_fit_records_early_stopping`.
+
+- **Given:** A completed tiny CPU fit requesting patience=3 and min_delta=0.01.
+- **When:** Read its saved config.json and run.json configuration.
+- **Expect:** Both record those exact early-stopping settings.
+- **Why:** Optimizer comparisons need the stopping rule as well as the maximum epoch budget.
+
+### OP04n — test_saved_fit_reports_actual_optimizer_updates
+
+This test aims to verify that result.json reports completed optimizer updates for the configured decay recipe.
+
+Method: `SavedDecayExperimentTests.test_saved_fit_reports_actual_optimizer_updates`.
+
+- **Given:** Two training trajectories with two one-step pairs each, batch size two and one CPU epoch.
+- **When:** Read the completed fit's result.json and last checkpoint.
+- **Expect:** Both record global_step=2.
+- **Why:** Comparing only epoch budgets can hide different numbers of parameter updates.
+
+## test_backbone_normalization.py
+
+### BN01a — test_default_has_no_hidden_normalization
+
+This test aims to verify that build_operator omits hidden normalization by default.
+
+Method: `BackboneNormalizationTests.test_default_has_no_hidden_normalization`.
+
+- **Given:** A two-block operator constructed without a norm argument.
+- **When:** Inspect its hidden block normalization.
+- **Expect:** The normalization collection is None.
+- **Why:** The default architecture must preserve hidden amplitudes without normalizing them.
+
+### BN01b — test_instance_norm_supplies_two_normalizations_per_block
+
+This test aims to verify that build_operator enables both native normalization locations.
+
+Method: `BackboneNormalizationTests.test_instance_norm_supplies_two_normalizations_per_block`.
+
+- **Given:** A two-block operator with norm="instance_norm".
+- **When:** Count its hidden normalization modules.
+- **Expect:** Four modules, corresponding to the spectral and channel-MLP paths in each block.
+- **Why:** Enabling only one location would implement a different architecture.
+
+### BN01c — test_norm_rejects_nonstring_selectors_before_constructing_layers
+
+This test aims to verify that build_operator rejects nonstring normalization selectors before allocating layers.
+
+Method: `BackboneNormalizationTests.test_norm_rejects_nonstring_selectors_before_constructing_layers`.
+
+- **Given:** Numeric, boolean, list and dictionary selectors plus a factory that fails if called.
+- **When:** Build an operator with each selector.
+- **Expect:** TypeError naming norm, and the factory is never called.
+- **Why:** Invalid configuration must fail at the public boundary without side effects.
+
+### BN01d — test_norm_rejects_unsupported_names_before_constructing_layers
+
+This test aims to verify that build_operator rejects normalization names outside its supported pair.
+
+Method: `BackboneNormalizationTests.test_norm_rejects_unsupported_names_before_constructing_layers`.
+
+- **Given:** Empty, none, batch_norm and group_norm strings plus a factory that fails if called.
+- **When:** Build an operator with each selector.
+- **Expect:** ValueError naming norm, and the factory is never called.
+- **Why:** Backend options must not become untested public behavior through unchecked forwarding.
+
+### BN01e — test_each_norm_initializes_the_native_parameters_exactly
+
+This test aims to verify that build_operator preserves native parameter initialization for either normalization choice.
+
+Method: `BackboneNormalizationTests.test_each_norm_initializes_the_native_parameters_exactly`.
+
+- **Given:** Wrapper and explicit native models initialized from seed 17 for each supported norm.
+- **When:** Compare named parameters.
+- **Expect:** Identical parameter names and exactly equal values.
+- **Why:** Selecting normalization must not introduce new learned affine terms or alter initialization.
+
+### BN01f — test_each_norm_matches_native_forward
+
+This test aims to verify that build_operator computes the native forward result for either normalization choice.
+
+Method: `BackboneNormalizationTests.test_each_norm_matches_native_forward`.
+
+- **Given:** Equally initialized wrapper and native models and the same two-channel 8 by 6 input.
+- **When:** Evaluate each supported norm.
+- **Expect:** Exactly equal output fields.
+- **Why:** The option must select native block computation without adding input or output normalization.
+
+### BN01g — test_each_norm_matches_native_input_gradients
+
+This test aims to verify that build_operator preserves native input gradients for either normalization choice.
+
+Method: `BackboneNormalizationTests.test_each_norm_matches_native_input_gradients`.
+
+- **Given:** Equally initialized models and independent differentiable copies of one input.
+- **When:** Differentiate the mean squared output for each supported norm.
+- **Expect:** Exactly equal finite input gradients.
+- **Why:** Hidden normalization must remain connected to differentiable rollout feedback.
+
+### BN01h — test_each_norm_matches_native_parameter_gradients
+
+This test aims to verify that build_operator preserves native parameter gradients for either normalization choice.
+
+Method: `BackboneNormalizationTests.test_each_norm_matches_native_parameter_gradients`.
+
+- **Given:** Equally initialized models and the same input for each supported norm.
+- **When:** Backpropagate the mean squared output.
+- **Expect:** Every named parameter receives the same finite gradient as the native model.
+- **Why:** Forward agreement alone does not prove that training optimizes the same architecture.
+
+### BN01i — test_instance_norm_uses_each_sample_channel_spatial_statistics
+
+This test aims to verify that the selected instance normalization uses separate spatial statistics for each sample and channel.
+
+Method: `BackboneNormalizationTests.test_instance_norm_uses_each_sample_channel_spatial_statistics`.
+
+- **Given:** Eight spatial fields with distinct offsets and scales in a two-sample, four-channel tensor.
+- **When:** Apply a hidden normalization module.
+- **Expect:** (x-spatial_mean)/sqrt(spatial_population_variance+1e-5) for each field.
+- **Why:** Mixing samples or channels would change the scientific meaning; float32 reduction order allows rtol=1e-5 and atol=1e-6.
+
+### BN01j — test_instance_norm_has_no_affine_or_running_state
+
+This test aims to verify that the selected instance normalization owns no learned affine or running-statistic state.
+
+Method: `BackboneNormalizationTests.test_instance_norm_has_no_affine_or_running_state`.
+
+- **Given:** An instance-normalized operator.
+- **When:** Inspect all normalization parameters and buffers.
+- **Expect:** Both collections are empty.
+- **Why:** A state-free normalization choice cannot be identified reliably from tensor checkpoint keys alone.
+
+### BN01k — test_model_builders_inherit_the_unnormalized_default
+
+This test aims to verify that the existing model builders and transport predictor inherit no hidden normalization.
+
+Method: `BackboneNormalizationTests.test_model_builders_inherit_the_unnormalized_default`.
+
+- **Given:** Small FNO, SNO, LSNO, LFNO and standalone transport-predictor models constructed through their existing APIs.
+- **When:** Inspect every standard correction and transport operator's hidden normalization.
+- **Expect:** Every normalization collection is None.
+- **Why:** The shared default must reach each model family and both Lagrangian branches consistently.
+
+### BN02a — test_standalone_checkpoint_restores_both_norm_choices
+
+This test aims to verify that serialized standalone operators restore predictions for either normalization choice.
+
+Method: `BackboneNormalizationTests.test_standalone_checkpoint_restores_both_norm_choices`.
+
+- **Given:** An operator state serialized to an in-memory stream for each supported norm.
+- **When:** Load that trusted state into a fresh operator with the same norm.
+- **Expect:** Exactly equal predictions on the same input.
+- **Why:** Saved experiments must reproduce the normalization used during training.
+
+### BN02b — test_nested_checkpoint_restores_both_norm_choices
+
+This test aims to verify that serialized parent modules restore each operator child's normalization.
+
+Method: `BackboneNormalizationTests.test_nested_checkpoint_restores_both_norm_choices`.
+
+- **Given:** A Sequential parent containing one operator for each supported norm.
+- **When:** Serialize its ordinary state and strictly restore a matching parent with weights_only=True.
+- **Expect:** Exactly equal parent predictions.
+- **Why:** Recursive loading bypasses the child's public load_state_dict method.
+
+### BN02c — test_standalone_checkpoint_rejects_a_changed_norm
+
+This test aims to verify that operator loading rejects a different normalization even with nonstrict tensor loading.
+
+Method: `BackboneNormalizationTests.test_standalone_checkpoint_rejects_a_changed_norm`.
+
+- **Given:** A saved operator and a destination using the other supported norm.
+- **When:** Load with strict=True or strict=False in both directions.
+- **Expect:** ValueError naming norm or normalization.
+- **Why:** Identical tensor keys must not hide a changed forward computation.
+
+### BN02d — test_nested_checkpoint_rejects_a_changed_norm
+
+This test aims to verify that parent loading rejects a child's changed normalization.
+
+Method: `BackboneNormalizationTests.test_nested_checkpoint_rejects_a_changed_norm`.
+
+- **Given:** Sequential parents whose operator children use different norms.
+- **When:** Load one parent's state into the other in both directions and strict modes.
+- **Expect:** ValueError naming norm or normalization.
+- **Why:** Nested models need the same architecture protection as standalone models.
+
+### BN02e — test_own_checkpoint_requires_its_normalization_extra_state
+
+This test aims to verify that strict operator loading rejects a missing normalization declaration.
+
+Method: `BackboneNormalizationTests.test_own_checkpoint_requires_its_normalization_extra_state`.
+
+- **Given:** A Spectralop state with its _extra_state removed but native construction metadata retained.
+- **When:** Strictly load it into the same architecture for either norm.
+- **Expect:** RuntimeError identifying the missing _extra_state key.
+- **Why:** Old or incomplete own states must not receive an inferred normalization policy.
+
+### BN02f — test_native_checkpoint_imports_both_explicit_norm_choices
+
+This test aims to verify that operator loading accepts native FNO states with a matching explicit normalization.
+
+Method: `BackboneNormalizationTests.test_native_checkpoint_imports_both_explicit_norm_choices`.
+
+- **Given:** Native FNO states whose construction metadata identifies FNO and declares either supported norm.
+- **When:** Strictly load each state into an independently initialized matching operator.
+- **Expect:** Exactly equal predictions to the native source.
+- **Why:** Reusing native tensor layouts must retain checked backend checkpoint interoperability.
+
+### BN02g — test_native_checkpoint_rejects_a_different_norm
+
+This test aims to verify that native FNO import rejects a normalization mismatch.
+
+Method: `BackboneNormalizationTests.test_native_checkpoint_rejects_a_different_norm`.
+
+- **Given:** A native FNO state and a destination using the other supported norm.
+- **When:** Import the native state in both directions.
+- **Expect:** ValueError naming norm or normalization.
+- **Why:** Native provenance must be checked before assigning meaning to otherwise identical tensor keys.
+
+### BN02h — test_native_checkpoint_requires_an_explicit_norm
+
+This test aims to verify that native FNO import refuses an unknown normalization choice.
+
+Method: `BackboneNormalizationTests.test_native_checkpoint_requires_an_explicit_norm`.
+
+- **Given:** A native state whose construction metadata has no norm key.
+- **When:** Import it into an unnormalized operator.
+- **Expect:** ValueError naming norm or normalization.
+- **Why:** Missing provenance does not establish that the source used the current default.
+
+### BN02i — test_checkpoint_metadata_records_the_selected_norm
+
+This test aims to verify that operator checkpoints explicitly record their normalization choice.
+
+Method: `BackboneNormalizationTests.test_checkpoint_metadata_records_the_selected_norm`.
+
+- **Given:** An operator for each supported norm.
+- **When:** Save standalone state.
+- **Expect:** Version-one extra state and native construction metadata both contain the selected norm.
+- **Why:** Both Spectralop replay and native reconstruction need an explicit architecture declaration.
+
+### BN02j — test_extra_state_is_an_owned_snapshot
+
+This test aims to verify that changing returned normalization metadata does not change an operator's configuration.
+
+Method: `BackboneNormalizationTests.test_extra_state_is_an_owned_snapshot`.
+
+- **Given:** An instance-normalized operator and its returned extra-state dictionary.
+- **When:** Replace norm in that dictionary with None.
+- **Expect:** A fresh extra-state dictionary still declares instance_norm.
+- **Why:** Callers inspecting or editing saved metadata must not mutate the live model.
+
+### BN02k — test_checkpoint_rejects_an_unknown_normalization_state_version
+
+This test aims to verify that operator loading rejects an unknown normalization-state schema.
+
+Method: `BackboneNormalizationTests.test_checkpoint_rejects_an_unknown_normalization_state_version`.
+
+- **Given:** An operator state with extra-state version changed from one to two.
+- **When:** Load it into an otherwise matching model.
+- **Expect:** ValueError naming the configuration or version.
+- **Why:** Future schema meanings must not be interpreted silently as the current declaration.
+
+### BN02l — test_native_checkpoint_import_preserves_the_callers_mapping
+
+This test aims to verify that importing a native state does not insert Spectralop metadata into the caller's mapping.
+
+Method: `BackboneNormalizationTests.test_native_checkpoint_import_preserves_the_callers_mapping`.
+
+- **Given:** A native FNO state with saved keys and a copy of its construction metadata.
+- **When:** Import that state directly into a matching operator.
+- **Expect:** The caller retains exactly its original keys and metadata.
+- **Why:** The same native state may be reused for independent model comparisons.
+
+### BN02m — test_nested_checkpoint_requires_the_child_normalization_declaration
+
+This test aims to verify that strict parent loading requires its operator child's normalization declaration.
+
+Method: `BackboneNormalizationTests.test_nested_checkpoint_requires_the_child_normalization_declaration`.
+
+- **Given:** A parent state with the operator child's 0._extra_state entry removed.
+- **When:** Strictly load it into a matching parent.
+- **Expect:** RuntimeError identifying the missing 0._extra_state key.
+- **Why:** Recursive restoration must not infer a child's unknown normalization from tensor shapes.
+
+## test_rollout_evaluation.py
+
+### RE01a — test_api_and_cli_default_to_frame_ten_and_thirty_predictions
+
+This test aims to verify that evaluation has the same fixed default interval through the API and CLI.
+
+Method: `EvaluationCriterionTests.test_api_and_cli_default_to_frame_ten_and_thirty_predictions`.
+
+- **Given:** An existing case and a worker that records the forecast interval without loading models.
+- **When:** Invoke the API and CLI without forecast settings.
+- **Expect:** Both dispatch first forecast frame ten and horizon thirty.
+- **Why:** A test protocol must not depend on which model histories have finished training.
+
+### RE01b — test_api_and_cli_dispatch_an_explicit_forecast_interval
+
+This test aims to verify that explicit forecast settings reach the case worker unchanged.
+
+Method: `EvaluationCriterionTests.test_api_and_cli_dispatch_an_explicit_forecast_interval`.
+
+- **Given:** An existing case and an explicit first forecast frame two with horizon three.
+- **When:** Invoke the API and CLI with that interval.
+- **Expect:** Both dispatch the interval two through four.
+- **Why:** Configurable test intervals must use the same zero-based frame convention in both entry points.
+
+### RE01c — test_first_forecast_frame_requires_a_nonnegative_integer
+
+This test aims to verify that evaluation rejects an absent, fractional, boolean or negative forecast index.
+
+Method: `EvaluationCriterionTests.test_first_forecast_frame_requires_a_nonnegative_integer`.
+
+- **Given:** An existing case and None, 1.5, True or -1 as the first forecast frame.
+- **When:** Evaluate each invalid index.
+- **Expect:** A type or value error before the case worker runs.
+- **Why:** Implicit conversion or inference would change the requested observation interval.
+
+### RE01d — test_forecast_horizon_requires_a_positive_integer
+
+This test aims to verify that evaluation rejects an absent, fractional, boolean or nonpositive horizon.
+
+Method: `EvaluationCriterionTests.test_forecast_horizon_requires_a_positive_integer`.
+
+- **Given:** An existing case and None, 1.5, True, zero or -1 as the horizon.
+- **When:** Evaluate each invalid count.
+- **Expect:** A type or value error before the case worker runs.
+- **Why:** Evaluation must predict an explicit positive number of frames and never infer the remaining tail.
+
+### RE01e — test_selection_rejects_different_validation_modes
+
+This test aims to verify that family selection refuses one-step and rollout scores in the same ranking.
+
+Method: `EvaluationCriterionTests.test_selection_rejects_different_validation_modes`.
+
+- **Given:** Two FNO fits scored with different validation modes.
+- **When:** Select the family checkpoint.
+- **Expect:** A ValueError identifies differing validation criteria.
+- **Why:** Errors from teacher-forced windows and recursive forecasts measure different behavior.
+
+### RE01f — test_selection_rejects_different_validation_horizons
+
+This test aims to verify that family selection refuses scores measured at different rollout lengths.
+
+Method: `EvaluationCriterionTests.test_selection_rejects_different_validation_horizons`.
+
+- **Given:** Two FNO fits scored over two and three predicted steps.
+- **When:** Select the family checkpoint.
+- **Expect:** A ValueError identifies differing validation criteria.
+- **Why:** A short forecast can have a lower error merely because less prediction drift accumulated.
+
+### RE01g — test_selection_rejects_different_task_losses
+
+This test aims to verify that family selection refuses MSE and relative-L2 scores in the same ranking.
+
+Method: `EvaluationCriterionTests.test_selection_rejects_different_task_losses`.
+
+- **Given:** Two FNO fits whose task losses have different units and reductions.
+- **When:** Select the family checkpoint.
+- **Expect:** A ValueError identifies differing validation criteria.
+- **Why:** Numerically smaller values from another objective do not identify a better model.
+
+### RE01h — test_selection_rejects_different_alignment_weights
+
+This test aims to verify that family selection refuses totals with different alignment coefficients.
+
+Method: `EvaluationCriterionTests.test_selection_rejects_different_alignment_weights`.
+
+- **Given:** Two LSNO fits with alignment coefficients 0.2 and 0.4.
+- **When:** Select the family checkpoint.
+- **Expect:** A ValueError identifies differing validation criteria.
+- **Why:** Weighting the same auxiliary error differently changes the selected score.
+
+### RE01i — test_selection_rejects_different_velocity_weights
+
+This test aims to verify that family selection refuses totals with different velocity coefficients.
+
+Method: `EvaluationCriterionTests.test_selection_rejects_different_velocity_weights`.
+
+- **Given:** Two LFNO fits with velocity coefficients 0.001 and 0.01.
+- **When:** Select the family checkpoint.
+- **Expect:** A ValueError identifies differing validation criteria.
+- **Why:** Different regularization weights make the recorded total losses incomparable.
+
+### RE01j — test_matching_criteria_select_the_lowest_saved_validation_score
+
+This test aims to verify that matching validation criteria rank fits by their saved validation score.
+
+Method: `EvaluationCriterionTests.test_matching_criteria_select_the_lowest_saved_validation_score`.
+
+- **Given:** Two FNO fits with the same criterion and scores 0.3 and 0.1.
+- **When:** Select the family checkpoint without any test predictions.
+- **Expect:** The fit with score 0.1 is selected.
+- **Why:** Test errors must not influence checkpoint or family selection.
+
+### RE01k — test_selection_rejects_different_rollout_origins
+
+This test aims to verify that family selection refuses rollout scores beginning at different trajectory frames.
+
+Method: `EvaluationCriterionTests.test_selection_rejects_different_rollout_origins`.
+
+- **Given:** Two FNO fits with histories one and ten and the same two-step validation horizon.
+- **When:** Select the family checkpoint.
+- **Expect:** A ValueError identifies differing validation origins.
+- **Why:** Forecasting frames one and two measures different targets from forecasting frames ten and eleven.
+
+### RE02a — test_explicit_interval_limits_test_forecasts
+
+This test aims to verify that the requested interval bounds actual test predictions.
+
+Method: `SavedRolloutEvaluationTests.test_explicit_interval_limits_test_forecasts`.
+
+- **Given:** A finished fit with history two, six-frame trajectories and validation horizon two.
+- **When:** Evaluate first forecast frame two with horizon two.
+- **Expect:** Every test record forecasts frames two and three only.
+- **Why:** The evaluator must honor the explicit interval rather than continue to the trajectory end.
+
+### RE02b — test_summary_records_validation_criterion_and_actual_forecast
+
+This test aims to verify that evaluation summaries identify the validation criterion and forecast interval.
+
+Method: `SavedRolloutEvaluationTests.test_summary_records_validation_criterion_and_actual_forecast`.
+
+- **Given:** Finished FNO fits validated by mean relative L2 over two rollout steps.
+- **When:** Read the two-step evaluation summary.
+- **Expect:** It records val_loss, rollout, horizon two, zero transport weights and both forecast origins two.
+- **Why:** Saved test scores must be interpretable without guessing the checkpoint-selection protocol.
+
+### RE02c — test_test_horizon_is_independent_of_validation_horizon
+
+This test aims to verify that an explicit test horizon is recorded beside the independent validation criterion.
+
+Method: `SavedRolloutEvaluationTests.test_test_horizon_is_independent_of_validation_horizon`.
+
+- **Given:** Fits selected with two-step rollout validation and a requested three-step test forecast.
+- **When:** Read the comparison selection and test metrics.
+- **Expect:** The output records forecast horizon three, validation horizon two, and three prediction leads.
+- **Why:** A longer evaluation must remain distinguishable from the criterion that selected the checkpoint.
+
+### RE02d — test_forecast_can_end_at_the_last_saved_frame
+
+This test aims to verify that evaluation accepts an interval ending exactly at the trajectory boundary.
+
+Method: `SavedRolloutEvaluationTests.test_forecast_can_end_at_the_last_saved_frame`.
+
+- **Given:** Six-frame trajectories and a completed history-two fit.
+- **When:** Forecast four frames beginning at frame two.
+- **Expect:** Metrics include frames two, three, four and five without an out-of-bounds error.
+- **Why:** The interval's exclusive endpoint may equal the saved frame count.
+
+## test_rollout_validation.py
+
+### RV01a — test_validation_mode_rejects_unknown_names
+
+This test aims to verify that OperatorModule rejects unknown validation modes.
+
+Method: `RolloutValidationTests.test_validation_mode_rejects_unknown_names`.
+
+- **Given:** None, True, an empty string, a list or teacher as validation_mode.
+- **When:** Construct the adapter.
+- **Expect:** ValueError names validation_mode.
+- **Why:** A misspelling must not silently change the checkpoint criterion.
+
+### RV01b — test_validation_horizon_requires_an_integer
+
+This test aims to verify that rollout validation requires an integer horizon.
+
+Method: `RolloutValidationTests.test_validation_horizon_requires_an_integer`.
+
+- **Given:** None, True, 3.0 or a string as validation_horizon.
+- **When:** Construct the adapter with rollout validation.
+- **Expect:** TypeError names validation_horizon.
+- **Why:** Validation duration must be explicitly reproducible across checkpoints.
+
+### RV01c — test_validation_horizon_requires_a_positive_count
+
+This test aims to verify that rollout validation rejects nonpositive horizons.
+
+Method: `RolloutValidationTests.test_validation_horizon_requires_a_positive_count`.
+
+- **Given:** Zero or minus one forecast frames.
+- **When:** Construct the adapter.
+- **Expect:** ValueError names validation_horizon.
+- **Why:** Empty forecasts cannot define an epoch selection score.
+
+### RV01d — test_one_step_validation_rejects_a_horizon
+
+This test aims to verify that one-step validation rejects an unused horizon.
+
+Method: `RolloutValidationTests.test_one_step_validation_rejects_a_horizon`.
+
+- **Given:** validation_mode one_step and validation_horizon three.
+- **When:** Construct the adapter.
+- **Expect:** ValueError explains that the horizon requires rollout validation.
+- **Why:** Saving an ignored forecast length would misdescribe checkpoint selection.
+
+### RV01e — test_one_step_training_can_use_rollout_validation
+
+This test aims to verify that validation mode is independent of training mode.
+
+Method: `RolloutValidationTests.test_one_step_training_can_use_rollout_validation`.
+
+- **Given:** Default one-step training and a three-step validation forecast.
+- **When:** Score a doubling model against ones from initial value one.
+- **Expect:** The mean MSE is (1 + 9 + 49) / 3 within float32 rounding.
+- **Why:** Recursive checkpoint selection must also work for one-step-trained models.
+
+### RV01f — test_validation_can_use_a_different_training_horizon
+
+This test aims to verify that validation uses its own forecast length.
+
+Method: `RolloutValidationTests.test_validation_can_use_a_different_training_horizon`.
+
+- **Given:** Training horizon two and validation horizon three.
+- **When:** Validate a doubling model on three future frames.
+- **Expect:** The returned mean includes all three errors, (1 + 9 + 49) / 3.
+- **Why:** Evaluation duration must not be silently truncated to the training horizon.
+
+### RV02a — test_validation_requires_an_input_target_pair
+
+This test aims to verify that rollout validation rejects malformed batches.
+
+Method: `RolloutValidationTests.test_validation_requires_an_input_target_pair`.
+
+- **Given:** None, an empty list or a tuple containing only inputs.
+- **When:** Call validation_step with a model that must not run.
+- **Expect:** ValueError names the pair and no forward executes.
+- **Why:** Missing targets must fail before numerical evaluation.
+
+### RV02b — test_validation_requires_a_target_time_axis
+
+This test aims to verify that rollout validation rejects single-frame targets.
+
+Method: `RolloutValidationTests.test_validation_requires_a_target_time_axis`.
+
+- **Given:** BCHW targets where a three-step sequence is configured.
+- **When:** Call validation_step with a model that must not run.
+- **Expect:** ValueError describes the five-axis target shape before forward.
+- **Why:** A spatial axis must not be interpreted as forecast time.
+
+### RV02c — test_validation_rejects_a_changed_horizon_before_forward
+
+This test aims to verify that rollout validation rejects an unexpected horizon.
+
+Method: `RolloutValidationTests.test_validation_rejects_a_changed_horizon_before_forward`.
+
+- **Given:** Two target frames with validation_horizon three.
+- **When:** Call validation_step with a model that must not run.
+- **Expect:** ValueError names the validation configuration before forward.
+- **Why:** Validation scores at different horizons must not be mixed across epochs.
+
+### RV02d — test_validation_checks_all_future_values_before_forward
+
+This test aims to verify that rollout validation checks even its final target frame.
+
+Method: `RolloutValidationTests.test_validation_checks_all_future_values_before_forward`.
+
+- **Given:** A NaN only in the third target frame.
+- **When:** Call validation_step with a model that must not run.
+- **Expect:** ValueError identifies nonfinite targets before any forward.
+- **Why:** A partly evaluated invalid trajectory must not contaminate epoch metrics.
+
+### RV03a — test_validation_means_the_configured_task_loss_per_frame
+
+This test aims to verify that validation averages each configured task loss over time.
+
+Method: `RolloutValidationTests.test_validation_means_the_configured_task_loss_per_frame`.
+
+- **Given:** Recursive predictions two, four and eight against targets one, two and four.
+- **When:** Validate with MSE, MAE and relative L2.
+- **Expect:** Scores seven, seven thirds and one respectively within float32 rounding.
+- **Why:** Relative L2 must use each frame's norm, not a whole-trajectory denominator.
+
+### RV03b — test_future_truth_never_enters_validation_history
+
+This test aims to verify that validation feeds predictions back independently of targets.
+
+Method: `RolloutValidationTests.test_future_truth_never_enters_validation_history`.
+
+- **Given:** Initial one, a doubling model and target sequences filled with 100 or 200.
+- **When:** Record each model input during validation for both sequences.
+- **Expect:** Inputs are one, two and four in both runs.
+- **Why:** Teacher forcing would conceal accumulated forecast errors and leak future truth.
+
+### RV03c — test_validation_builds_no_gradient_graph
+
+This test aims to verify that direct validation disables gradient recording.
+
+Method: `RolloutValidationTests.test_validation_builds_no_gradient_graph`.
+
+- **Given:** Trainable parameters and initial history requiring gradients.
+- **When:** Call validation_step while the surrounding context enables gradients.
+- **Expect:** All model calls run without gradients and the returned loss has no graph.
+- **Why:** Recursive validation must not retain an entire training-sized computation graph.
+
+### RV03d — test_validation_preserves_parameters_and_existing_gradients
+
+This test aims to verify that validation leaves weights and existing gradients untouched.
+
+Method: `RolloutValidationTests.test_validation_preserves_parameters_and_existing_gradients`.
+
+- **Given:** A doubling parameter with an existing gradient of seven.
+- **When:** Score a three-step validation rollout.
+- **Expect:** The parameter remains two and its gradient remains seven exactly.
+- **Why:** Validation must not perform an optimizer step or accumulate training gradients.
+
+### RV03e — test_validation_logs_the_mean_and_explicit_rollout_metric
+
+This test aims to verify that rollout validation logs its mean with trajectory weighting.
+
+Method: `RolloutValidationTests.test_validation_logs_the_mean_and_explicit_rollout_metric`.
+
+- **Given:** Two trajectories with doubling forecasts and three future frames.
+- **When:** Capture validation_step logging calls.
+- **Expect:** val_loss and val_rollout_loss equal 59/3 and both request batch_size two with distributed epoch reduction.
+- **Why:** Checkpoint selection must see the same declared score as the rollout diagnostic.
+
+### RV03f — test_transport_components_are_time_means
+
+This test aims to verify that validation reports each transport term as a time mean.
+
+Method: `RolloutValidationTests.test_transport_components_are_time_means`.
+
+- **Given:** Two doubling steps from one against zero, warped=3*input and two velocity components=4*input.
+- **When:** Validate LFNO with alignment weight 0.2 and velocity weight 0.001.
+- **Expect:** Task mean ten, alignment mean22.5 and velocity mean40.
+- **Why:** Auxiliary diagnostics must use the same temporal scale as validation loss.
+
+### RV03g — test_validation_total_preserves_transport_coefficients
+
+This test aims to verify that validation retains explicit transport weights in its total.
+
+Method: `RolloutValidationTests.test_validation_total_preserves_transport_coefficients`.
+
+- **Given:** Task mean ten, alignment mean22.5, velocity mean40 and weights 0.2 and 0.001.
+- **When:** Score the two-step LFNO validation rollout.
+- **Expect:** Mean total equals 10 + 0.2*22.5 + 0.001*40 =14.54 within float32 rounding.
+- **Why:** Changing from one-step to rollout must not silently drop or rescale penalties.
+
+### RV04a — test_rollout_score_can_reverse_one_step_model_ranking
+
+This test aims to verify that validation ranks recursive accuracy rather than teacher-forced accuracy.
+
+Method: `RolloutValidationTests.test_rollout_score_can_reverse_one_step_model_ranking`.
+
+- **Given:** Targets one; model A predicts 2*x-0.9 and model B always predicts1.2.
+- **When:** Compare their one-step and three-step validation scores.
+- **Expect:** A wins one-step (0.01 versus0.04); B wins rollout (0.04 versus59/300).
+- **Why:** A model with accumulating errors must not win using deceptively low teacher-forced error.
+
+### RV04b — test_epoch_validation_weights_unequal_trajectory_batches
+
+This test aims to verify that Lightning weights validation by trajectories across unequal batches.
+
+Method: `RolloutValidationTests.test_epoch_validation_weights_unequal_trajectory_batches`.
+
+- **Given:** Three constant forecasts one, one and three against zero, two steps each, batches of two and one.
+- **When:** Run a real CPU validation epoch with an identity model.
+- **Expect:** val_loss is (1+1+9)/3 within float32 rounding.
+- **Why:** The short final batch must not carry the same weight as the larger batch.
+
+### RV05a — test_checkpoint_saves_validation_protocol
+
+This test aims to verify that checkpoints preserve the validation mode and forecast horizon.
+
+Method: `RolloutValidationTests.test_checkpoint_saves_validation_protocol`.
+
+- **Given:** Rollout validation configured for three steps.
+- **When:** Save checkpoint metadata and mutate the live hyperparameters.
+- **Expect:** The saved independent configuration retains rollout and three.
+- **Why:** Later selection and continuation need the protocol that produced the saved score.
+
+### RV04c — test_validation_mean_does_not_overflow_a_temporary_sum
+
+This test aims to verify that validation divides before narrowing a temporal sum to float32.
+
+Method: `RolloutValidationTests.test_validation_mean_does_not_overflow_a_temporary_sum`.
+
+- **Given:** Four identity forecasts near 1e19 against zero, each with finite MSE near 1e38.
+- **When:** Validate the four-frame sequence.
+- **Expect:** A finite mean near 1e38 within float32 roundoff, despite a sum exceeding float32 range.
+- **Why:** A finite requested validation score must not fail because an unused sum overflows.
+
+### RV04d — test_rollout_objective_mean_preserves_feedback_gradients
+
+This test aims to verify that mean reduction preserves differentiable predicted feedback.
+
+Method: `RolloutValidationTests.test_rollout_objective_mean_preserves_feedback_gradients`.
+
+- **Given:** Scalar a=2, initial one and three zero targets, with objective (a^2+a^4+a^6)/3.
+- **When:** Backpropagate rollout_objective with reduction mean.
+- **Expect:** The scalar gradient is (2a+4a^3+6a^5)/3 =76 exactly.
+- **Why:** Sharing validation's reduction must not detach the reusable rollout computation.
+
+### RV04e — test_rollout_objective_rejects_unknown_reductions
+
+This test aims to verify that rollout_objective rejects ambiguous temporal reductions.
+
+Method: `RolloutValidationTests.test_rollout_objective_rejects_unknown_reductions`.
+
+- **Given:** Reduction None, True, final or a list and a model that must not run.
+- **When:** Evaluate a rollout with each unsupported reduction.
+- **Expect:** ValueError names reduction before any forward.
+- **Why:** Ignoring a reduction would silently change the scale or meaning of the loss.
+
+### RV05b — test_checkpoint_rejects_a_changed_validation_mode
+
+This test aims to verify that checkpoint loading rejects a changed validation mode.
+
+Method: `RolloutValidationTests.test_checkpoint_rejects_a_changed_validation_mode`.
+
+- **Given:** A saved rollout configuration with its validation_mode changed to one_step.
+- **When:** Load metadata into the original rollout adapter.
+- **Expect:** ValueError names validation_mode.
+- **Why:** Resume must not mix incomparable scores from different validation tasks.
+
+### RV05c — test_checkpoint_rejects_a_changed_validation_horizon
+
+This test aims to verify that checkpoint loading rejects a changed validation horizon.
+
+Method: `RolloutValidationTests.test_checkpoint_rejects_a_changed_validation_horizon`.
+
+- **Given:** A saved rollout configuration declaring two steps instead of three.
+- **When:** Load metadata into the three-step validation adapter.
+- **Expect:** ValueError names validation_horizon.
+- **Why:** Changing the forecast duration invalidates the saved best-score comparison.
+
+## test_rollout_validation_data.py
+
+### RVD01a — test_validation_defaults_to_one_step
+
+This test aims to verify that configuration declares one-step validation by default.
+
+Method: `RolloutValidationConfigurationTests.test_validation_defaults_to_one_step`.
+
+- **Given:** Joint rollout training with horizon three and no validation settings.
+- **When:** Resolve the experiment JSON.
+- **Expect:** validation_mode is one_step and validation_horizon is None.
+- **Why:** A training policy must not silently choose the checkpoint-selection task.
+
+### RVD01b — test_rollout_validation_can_accompany_one_step_training
+
+This test aims to verify that configuration accepts recursive validation with one-step training.
+
+Method: `RolloutValidationConfigurationTests.test_rollout_validation_can_accompany_one_step_training`.
+
+- **Given:** validation_mode rollout and validation_horizon three, with training mode omitted.
+- **When:** Resolve the experiment JSON.
+- **Expect:** Training remains one_step while validation retains rollout horizon three.
+- **Why:** Forecast checkpoint selection must be available without changing the training objective.
+
+### RVD01c — test_validation_mode_rejects_unknown_values
+
+This test aims to verify that configuration rejects unrecognized validation policies.
+
+Method: `RolloutValidationConfigurationTests.test_validation_mode_rejects_unknown_values`.
+
+- **Given:** validation_mode is None, True, teacher, Rollout or an empty list.
+- **When:** Resolve each experiment JSON.
+- **Expect:** ValueError identifies training.validation_mode.
+- **Why:** A misspelled policy must not select a different validation task.
+
+### RVD01d — test_validation_horizon_requires_an_explicit_integer
+
+This test aims to verify that recursive validation requires an integer forecast count.
+
+Method: `RolloutValidationConfigurationTests.test_validation_horizon_requires_an_explicit_integer`.
+
+- **Given:** validation_mode rollout with horizon None, True, 3.0 or '3'.
+- **When:** Resolve each experiment JSON.
+- **Expect:** TypeError identifies training.validation_horizon.
+- **Why:** A forecast count must not be guessed or silently coerced.
+
+### RVD01e — test_validation_horizon_must_be_positive
+
+This test aims to verify that recursive validation includes at least one prediction.
+
+Method: `RolloutValidationConfigurationTests.test_validation_horizon_must_be_positive`.
+
+- **Given:** Recursive validation horizons zero and minus one.
+- **When:** Resolve each experiment JSON.
+- **Expect:** ValueError identifies training.validation_horizon.
+- **Why:** An empty forecast cannot supply a meaningful checkpoint score.
+
+### RVD01f — test_one_step_validation_rejects_unused_horizon
+
+This test aims to verify that one-step validation rejects an unused recursive horizon.
+
+Method: `RolloutValidationConfigurationTests.test_one_step_validation_rejects_unused_horizon`.
+
+- **Given:** validation_mode one_step and validation_horizon three.
+- **When:** Resolve the experiment JSON.
+- **Expect:** ValueError explains that validation_horizon requires validation_mode rollout.
+- **Why:** Ignoring a requested forecast length would score a different task.
+
+### RVD01g — test_validation_length_fails_before_generation
+
+This test aims to verify that configuration rejects a validation future longer than the saved trajectory.
+
+Method: `RolloutValidationConfigurationTests.test_validation_length_fails_before_generation`.
+
+- **Given:** One observed frame, validation horizon four and a declared four-frame generation.
+- **When:** Resolve the request while generation raises if called.
+- **Expect:** ValueError requests at least five frames and names validation_horizon; generation is untouched.
+- **Why:** A costly simulation must not start when its validation targets cannot exist.
+
+### RVD01h — test_validation_length_accepts_exact_frame_budget
+
+This test aims to verify that configuration accepts a forecast ending at the final saved frame.
+
+Method: `RolloutValidationConfigurationTests.test_validation_length_accepts_exact_frame_budget`.
+
+- **Given:** One observed frame, validation horizon three and four saved frames.
+- **When:** Resolve the experiment JSON.
+- **Expect:** The validation horizon remains three.
+- **Why:** The final available frame must not be excluded by an off-by-one bound.
+
+### RVD01i — test_longer_training_horizon_is_still_checked
+
+This test aims to verify that a shorter validation horizon cannot hide an impossible training forecast.
+
+Method: `RolloutValidationConfigurationTests.test_longer_training_horizon_is_still_checked`.
+
+- **Given:** One observed frame, training horizon four, validation horizon two and four saved frames.
+- **When:** Resolve the experiment JSON.
+- **Expect:** ValueError requests at least five frames for training.horizon.
+- **Why:** Both independent forecast policies must fit the scientific data.
+
+### RVD01j — test_portable_config_preserves_validation_policy
+
+This test aims to verify that saved_experiment_config retains recursive validation settings.
+
+Method: `RolloutValidationConfigurationTests.test_portable_config_preserves_validation_policy`.
+
+- **Given:** A resolved one-step training experiment with validation horizon three.
+- **When:** Save portable JSON and resolve it again.
+- **Expect:** Its training dictionary exactly matches the original, including validation settings.
+- **Why:** Relocating an experiment must not change which forecasts select the checkpoint.
+
+### RVD01k — test_campaign_uses_thirty_step_validation_for_every_fit
+
+This test aims to verify that expand_benchmark gives every campaign fit the same recursive validation task.
+
+Method: `RolloutValidationConfigurationTests.test_campaign_uses_thirty_step_validation_for_every_fit`.
+
+- **Given:** The checked-in campaign of fifteen problems and four models.
+- **When:** Expand all fit configurations.
+- **Expect:** Every fit uses history ten, validation_mode rollout and validation_horizon thirty.
+- **Why:** Model checkpoints must be compared with the same observed prefix and forecast duration.
+
+### RVD01l — test_campaign_validation_divides_across_eight_ranks_without_repetition
+
+This test aims to verify that the campaign's validation count yields unique distributed samples.
+
+Method: `RolloutValidationConfigurationTests.test_campaign_validation_divides_across_eight_ranks_without_repetition`.
+
+- **Given:** The checked-in sixteen-validation-trajectory campaign and eight sampler ranks.
+- **When:** Gather each rank's deterministic DistributedSampler indices.
+- **Expect:** Sixteen indices appear exactly once, with two samples on every rank.
+- **Why:** Repeated validation trajectories would change the checkpoint score's sample weighting.
+
+### RVD01m — test_campaign_forecasts_frames_ten_through_thirty_nine
+
+This test aims to verify that the campaign slices the same thirty forecast frames for training and validation.
+
+Method: `RolloutValidationConfigurationTests.test_campaign_forecasts_frames_ten_through_thirty_nine`.
+
+- **Given:** The campaign's history ten, both horizons thirty and 100 saved frames at dt=0.01, represented on a tiny spatial grid.
+- **When:** Construct the configured training and validation sequences.
+- **Expect:** Both samples observe frames zero through nine and target frames ten through thirty-nine, at times 0.10 through 0.39.
+- **Why:** The forecast budget must count thirty predicted frames after the complete history, without consuming the remaining sixty observations.
+
+### RVD02a — test_validation_selects_one_initial_history_per_trajectory
+
+This test aims to verify that validation slicing creates one fixed-origin recursive sample.
+
+Method: `RolloutValidationDataTests.test_validation_selects_one_initial_history_per_trajectory`.
+
+- **Given:** One four-frame validation trajectory, history two and validation horizon two.
+- **When:** Select validation data independently of one-step training.
+- **Expect:** One sample contains input frames zero and one and targets frames two and three.
+- **Why:** Restarting from future observed windows would measure teacher-forced error.
+
+### RVD02b — test_recursive_validation_does_not_change_training_windows
+
+This test aims to verify that recursive validation preserves all configured one-step training windows.
+
+Method: `RolloutValidationDataTests.test_recursive_validation_does_not_change_training_windows`.
+
+- **Given:** A four-frame training trajectory, history two and independent recursive validation.
+- **When:** Build both role datasets.
+- **Expect:** Training still has two windows targeting frames two and three separately.
+- **Why:** Selecting a validation experiment must not change the optimizer's samples.
+
+### RVD02c — test_training_and_validation_can_use_different_horizons
+
+This test aims to verify that each recursive role uses its own configured horizon.
+
+Method: `RolloutValidationDataTests.test_training_and_validation_can_use_different_horizons`.
+
+- **Given:** Training horizon one and validation horizon two with the same two-frame history.
+- **When:** Select both recursive datasets.
+- **Expect:** Training targets have one frame and validation targets have two frames.
+- **Why:** The validation protocol must not accidentally inherit the optimization horizon.
+
+### RVD02d — test_joint_selection_does_not_read_test_fields
+
+This test aims to verify that recursive validation selection never reads test observations.
+
+Method: `RolloutValidationDataTests.test_joint_selection_does_not_read_test_fields`.
+
+- **Given:** A test record whose fields raise immediately if read.
+- **When:** Construct one-step training and recursive validation datasets.
+- **Expect:** Both requested datasets are created without touching the test sentinel.
+- **Why:** Held-out test values must not enter fitting or checkpoint selection.
+
+### RVD02e — test_train_only_pretraining_does_not_read_heldout_fields
+
+This test aims to verify that train-only slicing ignores validation and test fields despite recursive validation settings.
+
+Method: `RolloutValidationDataTests.test_train_only_pretraining_does_not_read_heldout_fields`.
+
+- **Given:** One-step training mode and unreadable validation and test records.
+- **When:** Select only the train role used by transport pretraining.
+- **Expect:** Two training windows are returned without held-out field access.
+- **Why:** Warm-up must remain train-only regardless of the later validation policy.
+
+### RVD02f — test_validation_only_selection_does_not_read_other_roles
+
+This test aims to verify that validation-only slicing reads only saved validation observations.
+
+Method: `RolloutValidationDataTests.test_validation_only_selection_does_not_read_other_roles`.
+
+- **Given:** Unreadable training and test fields and one readable validation record.
+- **When:** Select only recursive validation.
+- **Expect:** One validation sample is created without touching either sentinel.
+- **Why:** Validation predictions must not require fields belonging to another scientific role.
+
+### RVD02g — test_group_overlap_fails_before_field_access
+
+This test aims to verify that recursive validation checks scientific group separation before slicing.
+
+Method: `RolloutValidationDataTests.test_group_overlap_fails_before_field_access`.
+
+- **Given:** A deliberately corrupted fold assigns training group-a to validation record b; every field is unreadable.
+- **When:** Construct the configured role datasets.
+- **Expect:** ValueError occurs without triggering a field-access assertion.
+- **Why:** Related trajectory fragments must not cross fitting and checkpoint-selection roles.
+
+### RVD02h — test_validation_changes_cannot_alter_training_windows
+
+This test aims to verify that changing validation values cannot alter selected training tensors.
+
+Method: `RolloutValidationDataTests.test_validation_changes_cannot_alter_training_windows`.
+
+- **Given:** Two catalogs differ only by adding 10000 to validation record b.
+- **When:** Construct both joint datasets with recursive validation.
+- **Expect:** Every training input and target remains exactly equal.
+- **Why:** Role slicing must keep held-out scientific observations independent of training samples.
+
+### RVD02i — test_repeated_validation_selection_keeps_the_same_origin
+
+This test aims to verify that repeated validation slicing preserves identities, origin and horizon.
+
+Method: `RolloutValidationDataTests.test_repeated_validation_selection_keeps_the_same_origin`.
+
+- **Given:** The same saved fold and validation forecast policy.
+- **When:** Select recursive validation twice.
+- **Expect:** Both sample manifests are identical, including record, group, frame indices and times.
+- **Why:** Checkpoint scores across epochs must evaluate the same scientific forecast task.
+
+### RVD02j — test_validation_horizon_is_checked_against_loaded_records
+
+This test aims to verify that recursive validation rejects insufficient externally prepared observations.
+
+Method: `RolloutValidationDataTests.test_validation_horizon_is_checked_against_loaded_records`.
+
+- **Given:** Four loaded frames, history two and validation horizon three.
+- **When:** Select the saved role datasets.
+- **Expect:** ValueError names record b and requests at least five frames.
+- **Why:** Data without a generation recipe must still enforce the validation forecast length.
+
+### RVD02k — test_validation_units_must_match_training
+
+This test aims to verify that recursive validation retains cross-role physical-unit checks.
+
+Method: `RolloutValidationDataTests.test_validation_units_must_match_training`.
+
+- **Given:** Training state unit 1 and validation state unit m.
+- **When:** Construct the separately sliced role datasets.
+- **Expect:** ValueError identifies differing units.
+- **Why:** Independent sampling policies must not bypass scientific field consistency.
+
+### RVD02l — test_summary_records_recursive_validation_tensor_meaning
+
+This test aims to verify that sampling metadata describes validation sequences independently of training windows.
+
+Method: `RolloutValidationDataTests.test_summary_records_recursive_validation_tensor_meaning`.
+
+- **Given:** Two-channel 2-by-3 fields, history two and validation horizon two.
+- **When:** Build the selected datasets and their sampling summary.
+- **Expect:** Validation records trajectory samples, initial_history origin and target axes time/channel/x/y with shape (2,2,2,3).
+- **Why:** Saved metadata must explain how each validation sample produces a recursive checkpoint score.
+
+## test_rollout_validation_run.py
+
+### RVI01a — test_metadata_records_validation_as_initial_history_trajectories
+
+This test aims to verify that actual run metadata describes recursive validation samples.
+
+Method: `RolloutValidationRunTests.test_metadata_records_validation_as_initial_history_trajectories`.
+
+- **Given:** FNO and LFNO experiments with two validation trajectories, history two and validation horizon two.
+- **When:** Read each completed run's validation sampling metadata.
+- **Expect:** Two trajectory samples, initial_history origins, inputs (2,8,8) and targets (2,1,8,8).
+- **Why:** Saved provenance must distinguish recursive trajectory forecasts from all teacher-forced next-frame windows.
+
+### RVI01b — test_validation_manifest_uses_its_own_forecast_horizon
+
+This test aims to verify that validation targets follow their independent configured horizon.
+
+Method: `RolloutValidationRunTests.test_validation_manifest_uses_its_own_forecast_horizon`.
+
+- **Given:** Joint training horizon three and validation horizon two on five-frame trajectories.
+- **When:** Read the completed run's sample manifests.
+- **Expect:** Training targets are frames [2,3,4], while validation inputs are [0,1] and targets are [2,3].
+- **Why:** Reusing the training horizon or sliding origins would change the validation criterion silently.
+
+### RVI01c — test_validation_manifest_contains_only_saved_validation_identities
+
+This test aims to verify that recursive validation uses only its saved fold memberships.
+
+Method: `RolloutValidationRunTests.test_validation_manifest_contains_only_saved_validation_identities`.
+
+- **Given:** Generated preparations with distinct train, validation and test trajectories.
+- **When:** Compare the actual validation sample identities with the saved fold.
+- **Expect:** Record/group pairs exactly cover validation and are disjoint from train and test; no test sample manifest exists.
+- **Why:** A validation rollout must not be assembled from another role's trajectories or fragments.
+
+### RVI01d — test_fit_does_not_access_test_fields_for_pair_or_rollout_construction
+
+This test aims to verify that complete training and validation fits never slice test fields.
+
+Method: `RolloutValidationRunTests.test_fit_does_not_access_test_fields_for_pair_or_rollout_construction`.
+
+- **Given:** Every unselected record's fields raise at the dataset-construction boundary after saved-array verification.
+- **When:** Complete real FNO and LFNO fits, including LFNO pretraining.
+- **Expect:** Successful completion with every test record guarded during every dataset selection.
+- **Why:** Verifying saved artifacts is permitted, but held-out test observations must not become fitting or selection samples.
+
+### RVI02a — test_best_checkpoint_matches_an_independent_recursive_validation_mean
+
+This test aims to verify that checkpoint selection uses the configured recursive validation mean.
+
+Method: `RolloutValidationRunTests.test_best_checkpoint_matches_an_independent_recursive_validation_mean`.
+
+- **Given:** Real FNO and LFNO best checkpoints selected with two-step validation.
+- **When:** Independently feed predictions back from each initial history and average relative-L2 plus enabled transport terms across steps and trajectories.
+- **Expect:** The independently computed mean equals best_validation_loss within 3e-6 float32 reduction tolerance.
+- **Why:** A successful fit could otherwise still select weights using teacher forcing, a temporal sum or the wrong horizon.
+
+### RVI02b — test_saved_validation_components_equal_independent_temporal_means
+
+This test aims to verify that CSV validation component metrics are forecast-step means.
+
+Method: `RolloutValidationRunTests.test_saved_validation_components_equal_independent_temporal_means`.
+
+- **Given:** Completed two-step validation for FNO and LFNO with separate task, alignment and velocity logs.
+- **When:** Compare CSV values with independently computed recursive component means.
+- **Expect:** Each raw component agrees within 3e-6 float32 tolerance.
+- **Why:** Consistent total loss alone could conceal incorrect component reductions used to diagnose training.
+
+### RVI02c — test_csv_rollout_alias_matches_the_checkpoint_selection_metric
+
+This test aims to verify that val_rollout_loss identifies the actual selection metric.
+
+Method: `RolloutValidationRunTests.test_csv_rollout_alias_matches_the_checkpoint_selection_metric`.
+
+- **Given:** A completed configured recursive-validation fit.
+- **When:** Read val_loss, val_rollout_loss and the saved best validation score.
+- **Expect:** All three values are exactly equal for the single completed epoch.
+- **Why:** A diagnostic alias must not represent a different reduction from the metric used to choose checkpoints.
+
+### RVI02d — test_result_declares_the_validation_selection_protocol
+
+This test aims to verify that result.json records the meaning of its best validation score.
+
+Method: `RolloutValidationRunTests.test_result_declares_the_validation_selection_protocol`.
+
+- **Given:** Completed experiments with recursive validation horizon two.
+- **When:** Read the result's validation declaration.
+- **Expect:** mode rollout, horizon two, metric val_loss and temporal_reduction mean.
+- **Why:** A portable result must identify its selection protocol without requiring interpretation of training settings.
+
+### RVI02e — test_saved_checkpoint_retains_the_independent_validation_policy
+
+This test aims to verify that checkpoints preserve validation settings separately from training.
+
+Method: `RolloutValidationRunTests.test_saved_checkpoint_retains_the_independent_validation_policy`.
+
+- **Given:** Training horizon three and validation horizon two in completed FNO and LFNO runs.
+- **When:** Inspect each checkpoint's training_configuration.
+- **Expect:** validation_mode rollout and validation_horizon two remain explicit while training horizon remains three.
+- **Why:** Resume must restore the same checkpoint-selection criterion instead of deriving it from the training horizon.
+
+### RVI03a — test_pretraining_still_constructs_only_all_training_windows
+
+This test aims to verify that recursive validation does not change transport pretraining's data scope.
+
+Method: `RolloutValidationRunTests.test_pretraining_still_constructs_only_all_training_windows`.
+
+- **Given:** An LFNO run with pretraining before joint training and recursive validation.
+- **When:** Inspect the completed pretraining manifest and guarded selection calls.
+- **Expect:** Only train is selected, six one-step windows cover both training trajectories, and validation/test fields remain guarded.
+- **Why:** A validation rollout option must not expose held-out observations or replace warm-up's one-step objective.
+
+### RVI03b — test_pretraining_metrics_have_no_validation_observations
+
+This test aims to verify that enabling recursive validation does not add warm-up validation metrics.
+
+Method: `RolloutValidationRunTests.test_pretraining_metrics_have_no_validation_observations`.
+
+- **Given:** A completed LFNO transport-pretraining stage followed by recursive joint validation.
+- **When:** Read the pretraining CSV header.
+- **Expect:** Training loss is present and no column begins with val_.
+- **Why:** Warm-up must not score held-out trajectories for checkpoint selection or early stopping.
+
+### RVI04a — test_selection_callbacks_and_plateau_monitor_val_loss
+
+This test aims to verify that all configured selection consumers monitor val_loss.
+
+Method: `RolloutValidationRunTests.test_selection_callbacks_and_plateau_monitor_val_loss`.
+
+- **Given:** Real fits with checkpointing, early stopping and ReduceLROnPlateau enabled.
+- **When:** Inspect the instantiated Trainer callbacks and scheduler declarations.
+- **Expect:** Checkpoint, early stopping and plateau monitor the same val_loss key.
+- **Why:** Introducing a rollout diagnostic alias must not leave different consumers selecting on different metrics.
+
+### RVI04b — test_plateau_observes_the_recursive_validation_score
+
+This test aims to verify that plateau scheduling receives the completed recursive validation mean.
+
+Method: `RolloutValidationRunTests.test_plateau_observes_the_recursive_validation_score`.
+
+- **Given:** One completed epoch with recursive validation and ReduceLROnPlateau.
+- **When:** Inspect the live scheduler's best observed value.
+- **Expect:** It equals result.json's best_validation_loss exactly.
+- **Why:** Correct monitor configuration alone does not prove that the new validation score reached the scheduling step.
+
+### RVI05a — test_distributed_score_matches_the_unique_trajectory_recursive_mean
+
+This test aims to verify that two-rank validation reduces unique recursive trajectory losses correctly.
+
+Method: `DistributedRolloutValidationTests.test_distributed_score_matches_the_unique_trajectory_recursive_mean`.
+
+- **Given:** Four validation trajectories divided evenly across two CPU ranks, history two and a two-step forecast.
+- **When:** Reload the selected FNO checkpoint and independently forecast every unique validation trajectory.
+- **Expect:** The global saved validation score equals the independent recursive mean within 3e-6 float32 tolerance.
+- **Why:** Distributed validation must synchronize trajectory-weighted means without omitting or duplicating examples when the split divides evenly.
+
+### RVI05b — test_distributed_fit_preserves_selected_trajectory_counts_and_roles
+
+This test aims to verify that distributed rollout sampling preserves the saved role memberships.
+
+Method: `DistributedRolloutValidationTests.test_distributed_fit_preserves_selected_trajectory_counts_and_roles`.
+
+- **Given:** Twelve generated trajectories split into four train, four validation and four test records.
+- **When:** Complete the real two-process CLI fit and inspect its sample manifest.
+- **Expect:** world_size two, four train and four validation trajectory samples, exact saved identities per selected role and no test samples.
+- **Why:** Distributed sampling may partition selected datasets but must not alter scientific roles or expose the held-out test set.
+
+## test_architecture_artifacts.py
+
+### ARM02a — test_standalone_fit_publishes_its_resolved_architecture
+
+This test aims to verify that run_training writes a model architecture report inside the completed experiment.
+
+Method: `ArchitectureArtifactTests.test_standalone_fit_publishes_its_resolved_architecture`.
+
+- **Given:** A real one-epoch FNO fit on an 8-by-8 diffusion preparation.
+- **When:** Read architecture.json from the experiment root.
+- **Expect:** Version one identifies family fno, joint_training stage and spatial shape [8,8], with no transport component.
+- **Why:** A saved experiment needs an inspectable description of the actual model used by Lightning.
+
+### ARM02b — test_standalone_checkpoints_embed_the_published_report
+
+This test aims to verify that standalone best and last checkpoints retain the same architecture report as their experiment.
+
+Method: `ArchitectureArtifactTests.test_standalone_checkpoints_embed_the_published_report`.
+
+- **Given:** A completed FNO fit with architecture.json and saved best and last checkpoints.
+- **When:** Read resolved_architecture from each checkpoint.
+- **Expect:** Both dictionaries exactly equal the published JSON report.
+- **Why:** Moving a checkpoint separately must not discard its recorded architecture meaning.
+
+### ARM02c — test_standalone_counts_match_independent_model_parameters
+
+This test aims to verify that the standalone report counts model parameters with complex values represented by two real scalars.
+
+Method: `ArchitectureArtifactTests.test_standalone_counts_match_independent_model_parameters`.
+
+- **Given:** A saved FNO constructor and its published architecture report.
+- **When:** Rebuild the public model and independently count its parameter scalars.
+- **Expect:** Total, current-trainable and core counts equal the independent count, with predictor reported as None.
+- **Why:** Complex Fourier weights and nonparameter buffers must not produce misleading model-size comparisons.
+
+### ARM02d — test_benchmark_worker_publishes_architecture_inside_its_run
+
+This test aims to verify that benchmark fitting retains architecture publication when it replaces the ordinary metadata callback.
+
+Method: `ArchitectureArtifactTests.test_benchmark_worker_publishes_architecture_inside_its_run`.
+
+- **Given:** A real LSNO worker using one preparation shared at its parent case directory.
+- **When:** Read the worker's architecture.json after joint training.
+- **Expect:** The report identifies lsno and joint_training inside the worker run, with no architecture.json written to the shared preparation root.
+- **Why:** A case may contain several architectures, and replacing RunMetadata must not remove the independent architecture callback.
+
+### ARM02e — test_benchmark_checkpoints_embed_the_worker_report
+
+This test aims to verify that benchmark checkpoints embed the same architecture metadata as the individual worker run.
+
+Method: `ArchitectureArtifactTests.test_benchmark_checkpoints_embed_the_worker_report`.
+
+- **Given:** An LSNO benchmark worker's architecture.json and best and last checkpoints.
+- **When:** Read each checkpoint's resolved_architecture entry.
+- **Expect:** Both reports exactly equal the worker's published JSON.
+- **Why:** Shared-data execution must preserve the same self-describing checkpoint contract as standalone fitting.
+
+### ARM02f — test_transport_stage_publishes_its_own_architecture_report
+
+This test aims to verify that actual transport pretraining publishes a separate architecture report before joint training.
+
+Method: `ArchitectureArtifactTests.test_transport_stage_publishes_its_own_architecture_report`.
+
+- **Given:** One transport-only epoch followed by an LSNO joint-training epoch.
+- **When:** Read pretraining/architecture.json after both stages complete.
+- **Expect:** Version one identifies lsno, transport_pretraining and spatial shape [8,8], with a recorded transport component.
+- **Why:** The initial stage must remain distinguishable from later fitting even though it shares the same model instance.
+
+### ARM02g — test_transport_report_counts_the_frozen_correction_core
+
+This test aims to verify that pretraining reports the full structural model while marking the correction core untrainable.
+
+Method: `ArchitectureArtifactTests.test_transport_report_counts_the_frozen_correction_core`.
+
+- **Given:** An LSNO transport stage whose caller freezes the correction core before Lightning begins.
+- **When:** Compare its report against independent core and predictor parameter counts.
+- **Expect:** Total counts include both children; current-trainable counts include only the predictor, with core current_trainable zero.
+- **Why:** Excluding frozen parameters from total capacity would confuse architecture size with stage-specific optimization.
+
+### ARM02h — test_transport_checkpoint_retains_its_stage_report
+
+This test aims to verify that the transport checkpoint embeds its original frozen-stage architecture report.
+
+Method: `ArchitectureArtifactTests.test_transport_checkpoint_retains_its_stage_report`.
+
+- **Given:** A completed transport checkpoint followed by joint training that reenables the correction core.
+- **When:** Read resolved_architecture from pretraining/checkpoints/last.ckpt.
+- **Expect:** It equals pretraining/architecture.json exactly.
+- **Why:** Later stage changes must not mutate or replace the recorded meaning of an earlier checkpoint.
+
+### ARM02i — test_joint_report_observes_restored_core_trainability
+
+This test aims to verify that joint architecture reporting observes the correction core after transport pretraining restores its flags.
+
+Method: `ArchitectureArtifactTests.test_joint_report_observes_restored_core_trainability`.
+
+- **Given:** A staged LSNO fit with independent public-model core and predictor counts.
+- **When:** Read the joint-training architecture report.
+- **Expect:** The full core and predictor counts are trainable, and their sum equals the reported total.
+- **Why:** Reusing a frozen pretraining report would misdescribe the model optimized during joint fitting.
+
+### ARM02j — test_relocation_preserves_published_and_embedded_architecture
+
+This test aims to verify that moving a completed experiment preserves its architecture artifacts unchanged.
+
+Method: `ArchitectureArtifactTests.test_relocation_preserves_published_and_embedded_architecture`.
+
+- **Given:** A completed FNO experiment with architecture.json and an embedded checkpoint report.
+- **When:** Move the whole directory and inspect both saved representations at the new location.
+- **Expect:** JSON bytes and the checkpoint's resolved_architecture remain exactly unchanged.
+- **Why:** Architecture metadata must travel with an experiment without depending on its original absolute path.
+
+### ARM02k — test_relocated_report_does_not_change_checkpoint_prediction_replay
+
+This test aims to verify that the existing evaluation loader restores identical predictions after an architecture-reporting experiment moves.
+
+Method: `ArchitectureArtifactTests.test_relocated_report_does_not_change_checkpoint_prediction_replay`.
+
+- **Given:** A trained FNO checkpoint and a fixed 8-by-8 sinusoidal input.
+- **When:** Load through the evaluator before and after moving the complete experiment directory.
+- **Expect:** CPU predictions agree exactly using the relocated config and checkpoint.
+- **Why:** Adding inspection metadata must not break portable reconstruction or alter trained outputs.
+
+## test_architecture_metadata.py
+
+### ARM01a — test_lifting_and_projection_report_actual_channel_widths
+
+This test aims to verify that _resolved_architecture records the actual lifting and projection widths.
+
+Method: `ResolvedArchitectureTests.test_lifting_and_projection_report_actual_channel_widths`.
+
+- **Given:** An FNO with three input channels, two outputs, hidden width four and a single linear lifting layer.
+- **When:** Describe the model after its automatic two coordinate channels are installed.
+- **Expect:** Lifting widths are 5,4 and projection widths are 4,8,2.
+- **Why:** The report must distinguish direct input lifting from the projection's intermediate pointwise layer.
+
+### ARM01x — test_single_layer_lifting_reports_no_activation
+
+This test aims to verify that _resolved_architecture reports no activation for the single linear lifting layer.
+
+Method: `ResolvedArchitectureTests.test_single_layer_lifting_reports_no_activation`.
+
+- **Given:** An FNO whose lifting consists of one pointwise linear layer.
+- **When:** Describe the lifting operation in its architecture report.
+- **Expect:** The lifting activation is null.
+- **Why:** A configured GELU callable is not applied when the pointwise network has only one layer.
+
+### ARM01y — test_multilayer_projection_still_reports_gelu
+
+This test aims to verify that _resolved_architecture preserves the activation applied between the projection's two linear layers.
+
+Method: `ResolvedArchitectureTests.test_multilayer_projection_still_reports_gelu`.
+
+- **Given:** An FNO with a two-layer pointwise projection and GELU between its layers.
+- **When:** Describe the projection operation in its architecture report.
+- **Expect:** The projection activation is gelu.
+- **Why:** Removing an unused activation from single-layer lifting must not hide the projection's executed nonlinearity.
+
+### ARM01b — test_channel_mlp_reports_half_width_bottleneck
+
+This test aims to verify that _resolved_architecture exposes the channel MLP bottleneck.
+
+Method: `ResolvedArchitectureTests.test_channel_mlp_reports_half_width_bottleneck`.
+
+- **Given:** An FNO block with hidden width four and channel MLP expansion one half.
+- **When:** Describe its executed channel MLP.
+- **Expect:** The channel widths are 4,2,4.
+- **Why:** This extra bottleneck changes the architecture beyond the spectral layer and its local skip.
+
+### ARM01c — test_dropout_comes_from_live_layers
+
+This test aims to verify that _resolved_architecture reads current dropout probabilities.
+
+Method: `ResolvedArchitectureTests.test_dropout_comes_from_live_layers`.
+
+- **Given:** A constructed FNO whose channel MLP dropout layers are explicitly replaced by probabilities 0.25 and 0.5.
+- **When:** Describe the model without changing its original constructor settings.
+- **Expect:** The report contains probabilities 0.25 and 0.5.
+- **Why:** Factory metadata can become stale after a module is changed.
+
+### ARM01d — test_skip_report_distinguishes_linear_and_gated_branches
+
+This test aims to verify that _resolved_architecture distinguishes the two executed skip mechanisms.
+
+Method: `ResolvedArchitectureTests.test_skip_report_distinguishes_linear_and_gated_branches`.
+
+- **Given:** A width-four FNO with a pointwise spectral skip and a channel MLP soft gate.
+- **When:** Describe its block skips.
+- **Expect:** The spectral skip is Flattened1dConv with a 4x4x1 weight, while the MLP skip is SoftGating with a 1x4x1x1 weight.
+- **Why:** Calling both paths residual connections would hide their different parameterization.
+
+### ARM01e — test_fourier_modes_distinguish_requested_stored_and_available_bins
+
+This test aims to verify that _resolved_architecture distinguishes mode conversion from grid clipping.
+
+Method: `ResolvedArchitectureTests.test_fourier_modes_distinguish_requested_stored_and_available_bins`.
+
+- **Given:** An FNO requesting full-spectrum modes 10,12 for an 8x6 data grid.
+- **When:** Describe its Fourier layer.
+- **Expect:** Full-spectrum counts are 10,12, stored rFFT counts are 10,7, and available retained bins are 8,4.
+- **Why:** Equal-looking mode counts do not represent equal bandwidth after a real FFT or on smaller grids.
+
+### ARM01f — test_sno_reports_resolved_default_shears
+
+This test aims to verify that _resolved_architecture replaces omitted shear settings with the constructed schedule.
+
+Method: `ResolvedArchitectureTests.test_sno_reports_resolved_default_shears`.
+
+- **Given:** An 8x8 SNO built without a shears argument.
+- **When:** Describe its spectral layer.
+- **Expect:** The recorded shear schedule is 1,1,2,2,4,4, rather than null.
+- **Why:** The saved report must expose implicit architecture defaults used for this run.
+
+### ARM01g — test_sno_reports_retained_bands_after_empty_band_pruning
+
+This test aims to verify that _resolved_architecture counts retained shearlet bands rather than requested candidates.
+
+Method: `ResolvedArchitectureTests.test_sno_reports_retained_bands_after_empty_band_pruning`.
+
+- **Given:** A 2x2 SNO with shears 1,2, where only lowpass and the negative seam contain sampled frequencies.
+- **When:** Describe the spectral weights after construction.
+- **Expect:** Two retained bands, four basis terms per band and weight shape 2x4x2x2.
+- **Why:** Empty frequency windows must not inflate the reported number of learned band matrices.
+
+### ARM01h — test_lagrangian_report_separates_predictor_and_correction
+
+This test aims to verify that _resolved_architecture distinguishes the Fourier predictor from the SNO correction.
+
+Method: `ResolvedArchitectureTests.test_lagrangian_report_separates_predictor_and_correction`.
+
+- **Given:** An LSNO with predictor width two and correction width four.
+- **When:** Describe its two neural networks.
+- **Expect:** A width-two FNO predictor and a width-four SNO core appear separately.
+- **Why:** One family label cannot describe both networks or their independently chosen capacities.
+
+### ARM01i — test_lagrangian_coordinates_are_explicit_and_not_duplicated
+
+This test aims to verify that _resolved_architecture describes the four explicitly appended Lagrangian coordinates.
+
+Method: `ResolvedArchitectureTests.test_lagrangian_coordinates_are_explicit_and_not_duplicated`.
+
+- **Given:** An LFNO supplied with three physical input channels.
+- **When:** Describe predictor and correction lifting inputs.
+- **Expect:** Both receive seven channels, automatic coordinates are disabled, and four periodic features are declared.
+- **Why:** Adding native grid embedding again would change both input widths and coordinate semantics.
+
+### ARM01j — test_default_smoothing_is_resolved_for_each_grid_axis
+
+This test aims to verify that _resolved_architecture resolves omitted smoothing separately for height and width.
+
+Method: `ResolvedArchitectureTests.test_default_smoothing_is_resolved_for_each_grid_axis`.
+
+- **Given:** An LFNO on an 8x16 grid with sigma omitted.
+- **When:** Describe its transport smoothing.
+- **Expect:** Declared sigma remains null and resolved pixel widths are 0.125 and 0.25 in y,x order.
+- **Why:** A single unresolved null would conceal the grid-dependent filter actually used.
+
+### ARM01k — test_unet_report_uses_replaced_blocks_instead_of_stale_factory_settings
+
+This test aims to verify that _resolved_architecture describes the executed U blocks after replacement.
+
+Method: `ResolvedArchitectureTests.test_unet_report_uses_replaced_blocks_instead_of_stale_factory_settings`.
+
+- **Given:** A two-layer FNO with instance normalization converted to U blocks, while its base factory metadata still requests normalization and channel MLPs.
+- **When:** Describe the enhanced model.
+- **Expect:** Two independent U blocks with local branches, no hidden normalization and no channel MLPs.
+- **Why:** Reusing base constructor metadata would report layers that the enhancement removed.
+
+### ARM01l — test_iu_reports_iterations_separately_from_unique_blocks
+
+This test aims to verify that _resolved_architecture distinguishes repeated IU execution from independent layers.
+
+Method: `ResolvedArchitectureTests.test_iu_reports_iterations_separately_from_unique_blocks`.
+
+- **Given:** A one-layer FNO converted to three IU iterations with the default delta.
+- **When:** Describe its executed blocks.
+- **Expect:** Three execution steps, one unique block, shared parameters and delta one third.
+- **Why:** Treating each iteration as a new block would overstate model depth with independent parameters.
+
+### ARM01m — test_learned_scale_is_not_reported_as_constructor_value
+
+This test aims to verify that _resolved_architecture keeps a declared initial scale separate from learned weights.
+
+Method: `ResolvedArchitectureTests.test_learned_scale_is_not_reported_as_constructor_value`.
+
+- **Given:** An LFNO whose declared initial scale is seven and whose live scale parameter has since changed to eleven.
+- **When:** Describe it with initial_scale=7.
+- **Expect:** Scale is identified as learned and the constructor value remains seven.
+- **Why:** A report made after pretraining must not relabel a learned parameter as its initialization.
+
+### ARM01n — test_unknown_initial_scale_stays_unknown
+
+This test aims to verify that _resolved_architecture does not infer unavailable constructor scale from current weights.
+
+Method: `ResolvedArchitectureTests.test_unknown_initial_scale_stays_unknown`.
+
+- **Given:** An LFNO with a live scale parameter but no initial_scale argument to the reporter.
+- **When:** Describe its transport settings.
+- **Expect:** The declared constructor scale is null.
+- **Why:** Current parameter values cannot establish how a previously trained model was initialized.
+
+### ARM01o — test_all_families_and_enhancements_round_trip_through_plain_json
+
+This test aims to verify that _resolved_architecture produces finite plain JSON for every supported model family and enhancement.
+
+Method: `ResolvedArchitectureTests.test_all_families_and_enhancements_round_trip_through_plain_json`.
+
+- **Given:** Small FNO, SNO, LFNO and LSNO models in base, U and IU forms.
+- **When:** Encode each report with nonfinite numbers forbidden, then decode it.
+- **Expect:** Every decoded report equals its original Python value.
+- **Why:** Persisted architecture inspection must not depend on pickled tensors, classes or constructor factories.
+
+### ARM01p — test_changed_iu_delta_is_visible_despite_identical_parameter_shapes
+
+This test aims to verify that _resolved_architecture distinguishes IU updates with different delta values.
+
+Method: `ResolvedArchitectureTests.test_changed_iu_delta_is_visible_despite_identical_parameter_shapes`.
+
+- **Given:** Two IU models with two iterations and identical parameter shapes, but delta 0.25 versus 0.5.
+- **When:** Compare their architecture reports.
+- **Expect:** Parameter shapes match while reported deltas differ.
+- **Why:** Tensor shape checks alone cannot identify a changed iterative update equation.
+
+### ARM01q — test_changed_residual_channel_is_visible_despite_identical_parameter_shapes
+
+This test aims to verify that _resolved_architecture distinguishes which warped channel supplies the residual.
+
+Method: `ResolvedArchitectureTests.test_changed_residual_channel_is_visible_despite_identical_parameter_shapes`.
+
+- **Given:** Two LFNO models with identical parameter shapes, selecting input channel two or zero for the output residual.
+- **When:** Compare their architecture reports.
+- **Expect:** The recorded residual mappings are [2] and [0], and the reports differ.
+- **Why:** Selecting a different history frame changes predictions without changing any learned tensor shape.
+
+### ARM01r — test_reporting_does_not_execute_any_forward_method
+
+This test aims to verify that _resolved_architecture describes modules without executing their forward methods.
+
+Method: `ResolvedArchitectureTests.test_reporting_does_not_execute_any_forward_method`.
+
+- **Given:** An LSNO whose model and every child forward method deliberately raise AssertionError.
+- **When:** Describe the architecture.
+- **Expect:** Reporting succeeds and identifies LSNO without invoking any poisoned method.
+- **Why:** Inspection must not require a sample batch or trigger computation and module side effects.
+
+### ARM01s — test_reporting_preserves_parameters_and_buffers
+
+This test aims to verify that _resolved_architecture leaves all parameter and buffer values unchanged.
+
+Method: `ResolvedArchitectureTests.test_reporting_preserves_parameters_and_buffers`.
+
+- **Given:** An LSNO containing learned weights and fixed shearlet basis buffers.
+- **When:** Describe it between exact tensor snapshots.
+- **Expect:** Every parameter and buffer retains the same name, shape, dtype and values.
+- **Why:** Saving inspection artifacts must not initialize, normalize or rewrite model state.
+
+### ARM01t — test_reporting_preserves_torch_rng_state
+
+This test aims to verify that _resolved_architecture consumes no PyTorch random numbers.
+
+Method: `ResolvedArchitectureTests.test_reporting_preserves_torch_rng_state`.
+
+- **Given:** An already constructed LFNO and a snapshot of the CPU random generator.
+- **When:** Describe the model.
+- **Expect:** The random generator state remains exactly equal to the snapshot.
+- **Why:** Metadata collection must not change later initialization or training randomness.
+
+### ARM01u — test_reporting_preserves_train_eval_modes
+
+This test aims to verify that _resolved_architecture preserves each module's train or eval mode.
+
+Method: `ResolvedArchitectureTests.test_reporting_preserves_train_eval_modes`.
+
+- **Given:** An LFNO in train mode with only its correction core switched to eval mode.
+- **When:** Describe the model.
+- **Expect:** Every module retains its original training flag, including the mixed predictor/core modes.
+- **Why:** Temporarily evaluating a model for inspection must not alter subsequent training behavior.
+
+### ARM01v — test_initialization_policy_omits_layers_absent_from_the_model
+
+This test aims to verify that _resolved_architecture declares initialization only for layer families present in the model.
+
+Method: `ResolvedArchitectureTests.test_initialization_policy_omits_layers_absent_from_the_model`.
+
+- **Given:** Plain FNO, SNO and LFNO models, plus U-enhanced FNO, SNO and LSNO models.
+- **When:** Inspect the Fourier, shearlet and soft-gate initialization policies.
+- **Expect:** Absent layer families have null policies; an enhanced LSNO still reports its predictor's Fourier layers and gates.
+- **Why:** A generic list of initialization rules would incorrectly imply that every model contains every layer type.
+
+### ARM01w — test_native_normalization_reports_active_instance_norm_options
+
+This test aims to verify that _resolved_architecture distinguishes disabled normalization from active instance normalization.
+
+Method: `ResolvedArchitectureTests.test_native_normalization_reports_active_instance_norm_options`.
+
+- **Given:** One native FNO without normalization and another with instance normalization in its single block.
+- **When:** Describe their hidden normalization layers.
+- **Expect:** The first reports null; the second reports two InstanceNorm operations with epsilon 1e-5, no affine parameters and no running statistics.
+- **Why:** Parameter shapes alone cannot reveal this normalization, which has no learned affine state.
+
+### ARM03a — test_complex_weights_count_two_real_scalars_each
+
+This test aims to verify that _parameter_counts measures complex parameters in real scalar degrees of freedom.
+
+Method: `ParameterCountTests.test_complex_weights_count_two_real_scalars_each`.
+
+- **Given:** Three real parameters and two complex parameters in one module.
+- **When:** Count total and trainable parameters.
+- **Expect:** Both counts are seven, from three plus twice two.
+- **Why:** Counting each complex Fourier coefficient as one would understate its independent real and imaginary components.
+
+### ARM03b — test_shared_parameters_are_counted_once
+
+This test aims to verify that _parameter_counts counts one shared tensor once despite multiple module paths.
+
+Method: `ParameterCountTests.test_shared_parameters_are_counted_once`.
+
+- **Given:** Two child modules reference the same three-element parameter.
+- **When:** Count their parent module's parameters.
+- **Expect:** Total and trainable counts are three, not six.
+- **Why:** Repeated IU execution or shared modules must not inflate model capacity.
+
+### ARM03c — test_frozen_parameters_remain_in_total_and_buffers_are_excluded
+
+This test aims to verify that _parameter_counts separates trainable weights from frozen weights and fixed buffers.
+
+Method: `ParameterCountTests.test_frozen_parameters_remain_in_total_and_buffers_are_excluded`.
+
+- **Given:** Three trainable real weights, five frozen real weights and a seven-element buffer.
+- **When:** Count model parameters.
+- **Expect:** Total is eight and currently trainable is three; the buffer contributes to neither.
+- **Why:** Transport pretraining freezes the core without deleting its parameters from the model.
+
+### ARM04a — test_global_zero_creates_architecture_json
+
+This test aims to verify that ArchitectureMetadata creates the resolved report on global rank zero.
+
+Method: `ArchitectureCallbackTests.test_global_zero_creates_architecture_json`.
+
+- **Given:** A missing run directory and a rank-zero trainer describing 8x8 FNO data.
+- **When:** Invoke the fit-start callback.
+- **Expect:** architecture.json contains the callback's complete plain JSON report.
+- **Why:** Each fit needs a persistent architecture artifact alongside its settings and results.
+
+### ARM04b — test_other_ranks_keep_checkpoint_report_without_writing_files
+
+This test aims to verify that ArchitectureMetadata leaves filesystem publication to global rank zero.
+
+Method: `ArchitectureCallbackTests.test_other_ranks_keep_checkpoint_report_without_writing_files`.
+
+- **Given:** A nonzero-rank trainer and a missing output directory.
+- **When:** Invoke the fit-start callback.
+- **Expect:** An in-memory FNO report is available but the output directory remains absent.
+- **Why:** Distributed workers need consistent checkpoint metadata without racing to create the same JSON file.
+
+### ARM04c — test_existing_architecture_file_is_not_overwritten
+
+This test aims to verify that ArchitectureMetadata refuses to replace an existing architecture artifact.
+
+Method: `ArchitectureCallbackTests.test_existing_architecture_file_is_not_overwritten`.
+
+- **Given:** architecture.json already contains a deliberately recognizable earlier report.
+- **When:** Invoke the rank-zero fit-start callback for that output directory.
+- **Expect:** FileExistsError and the original file bytes remain unchanged.
+- **Why:** Reusing an output path must not silently rewrite the architecture associated with earlier results.
+
+## test_linear_lifting.py
+
+### BL01a — test_lift_matches_hand_computed_affine_values_including_negative_outputs
+
+This test aims to verify that the shared lifting layer applies one affine map without a following activation.
+
+Method: `LinearLiftingTests.test_lift_matches_hand_computed_affine_values_including_negative_outputs`.
+
+- **Given:** Two input channels a=(-2,-1,0,1), b=(1,0,-1,-2), and a lift set to (2a-b+1/2, -a+3b-1/4).
+- **When:** Apply the lift to the 2x2 field.
+- **Expect:** Output channels are (-4.5,-1.5,1.5,4.5) and (4.75,0.75,-3.25,-7.25), exactly.
+- **Why:** Negative values expose an unintended GELU or other hidden nonlinearity after the affine transformation.
+
+### BL01b — test_flattened_native_lift_equals_a_biased_one_by_one_conv2d
+
+This test aims to verify that the native affine lift is equivalent to a pointwise Conv2d on a spatial field.
+
+Method: `LinearLiftingTests.test_flattened_native_lift_equals_a_biased_one_by_one_conv2d`.
+
+- **Given:** A two-channel affine lift and an independent Conv2d with the same 2x2 weights and biases.
+- **When:** Apply both to a rectangular two-sample field.
+- **Expect:** Outputs agree within float32 convolution roundoff, with rtol and atol 1e-6.
+- **Why:** Flattening the spatial axes for the native Conv1d must preserve the intended per-pixel channel transformation.
+
+### BL01c — test_affine_lift_input_gradient_equals_the_sum_of_matrix_rows
+
+This test aims to verify that the affine lifting derivative is the declared channel matrix without an activation factor.
+
+Method: `LinearLiftingTests.test_affine_lift_input_gradient_equals_the_sum_of_matrix_rows`.
+
+- **Given:** A lift with matrix rows (2,-1) and (-1,3), evaluated on inputs containing negative and positive values.
+- **When:** Differentiate the sum of all lifted outputs with respect to the input.
+- **Expect:** Every channel-zero gradient is one and every channel-one gradient is two, exactly.
+- **Why:** A hidden activation or detached input would change this analytical derivative.
+
+### BL01d — test_every_model_family_uses_one_biased_core_lift
+
+This test aims to verify that all four public model families use one biased affine correction or operator lift.
+
+Method: `LinearLiftingTests.test_every_model_family_uses_one_biased_core_lift`.
+
+- **Given:** FNO, SNO, LFNO and LSNO models with three physical input channels and hidden width four.
+- **When:** Inspect each operator core's lifting layer.
+- **Expect:** One biased channel convolution maps five inputs to four for FNO/SNO, or seven inputs to four for LFNO/LSNO.
+- **Why:** The shared lifting choice must apply consistently while retaining each family's coordinate features.
+
+### BL01e — test_transport_predictor_uses_one_biased_lift_with_periodic_coordinates
+
+This test aims to verify that StreamFunctionPredictor uses the same affine lifting architecture.
+
+Method: `LinearLiftingTests.test_transport_predictor_uses_one_biased_lift_with_periodic_coordinates`.
+
+- **Given:** A standalone predictor with three physical inputs and hidden width two.
+- **When:** Inspect the predictor operator's lifting layer.
+- **Expect:** One biased convolution maps seven channels, including four periodic coordinates, directly to width two.
+- **Why:** Changing only the correction core would leave the transport network on a different lifting architecture.
+
+### BL01f — test_unet_and_iterative_unet_preserve_the_single_lift_and_its_weights
+
+This test aims to verify that U and IU enhancement preserve the source model's affine lift.
+
+Method: `LinearLiftingTests.test_unet_and_iterative_unet_preserve_the_single_lift_and_its_weights`.
+
+- **Given:** Each of the four model families with one affine lift, using two core blocks for U or one for a three-step IU.
+- **When:** Apply the requested enhancement and compare its lift with the source.
+- **Expect:** The enhanced core still has one lifting convolution with exactly the same weights and bias.
+- **Why:** Replacing operator blocks must not silently reintroduce a nonlinear lift or reset its learned parameters.
+
+### BL01g — test_projection_retains_two_layers_and_gelu
+
+This test aims to verify that simplifying lifting leaves the output projection architecture unchanged.
+
+Method: `LinearLiftingTests.test_projection_retains_two_layers_and_gelu`.
+
+- **Given:** A shared operator with hidden width four and one output channel.
+- **When:** Inspect its projection rather than its lifting layer.
+- **Expect:** Two biased layers map 4 to 8 to 1 with GELU between them and no dropout.
+- **Why:** The requested affine input lift must not accidentally remove the output projection's hidden nonlinear layer.
+
+### BL01h — test_hidden_blocks_retain_the_native_spectral_skip_and_channel_mlp_structure
+
+This test aims to verify that simplifying lifting leaves the native hidden block structure unchanged.
+
+Method: `LinearLiftingTests.test_hidden_blocks_retain_the_native_spectral_skip_and_channel_mlp_structure`.
+
+- **Given:** A width-four shared operator with two Fourier blocks.
+- **When:** Inspect its spectral paths, skip paths and channel MLPs.
+- **Expect:** Two native FNO blocks each retain a linear spectral skip, a 4-to-2-to-4 channel MLP and a soft-gated MLP skip, without normalization.
+- **Why:** A focused lifting change must not also change the hidden update equation or model depth.
+
+### BL01i — test_two_layer_native_lifting_checkpoint_is_rejected
+
+This test aims to verify that a checkpoint containing a two-layer lift cannot load into the new affine lift.
+
+Method: `LinearLiftingTests.test_two_layer_native_lifting_checkpoint_is_rejected`.
+
+- **Given:** A native FNO state with lifting ratio two and a matching Spectralop operator whose lift has one layer.
+- **When:** Strictly load the native state into the Spectralop operator.
+- **Expect:** RuntimeError identifies incompatible lifting tensors.
+- **Why:** Earlier nonlinear lifting weights must not be silently reinterpreted as the new affine architecture.
+
+## test_prediction_inspection.py
+
+### PI01a — test_selection_is_independent_of_catalog_order
+
+This test aims to verify that _prediction_sample chooses the smallest record ID and its earliest window regardless of catalog order.
+
+Method: `PredictionSampleTests.test_selection_is_independent_of_catalog_order`.
+
+- **Given:** Windows from record-z at frame zero and record-a at frames two and zero, supplied in opposite orders.
+- **When:** Select a training sample from each catalog.
+- **Expect:** Both selections identify record-a with input frames zero and one.
+- **Why:** Filesystem or dataset ordering must not select different inspection trajectories.
+
+### PI01b — test_only_the_selected_sample_is_read
+
+This test aims to verify that _prediction_sample reads one selected tensor pair without scanning scientific values.
+
+Method: `PredictionSampleTests.test_only_the_selected_sample_is_read`.
+
+- **Given:** Three training windows whose smallest record and earliest start occur at dataset index two.
+- **When:** Select the inspection sample using the saved sample metadata.
+- **Expect:** The dataset records exactly one access, at index two.
+- **Why:** Selection must not load every window or inspect predictions before choosing an example.
+
+### PI01c — test_history_unpacking_keeps_time_then_channel_order
+
+This test aims to verify that _prediction_sample restores separate time and channel axes without reordering values.
+
+Method: `PredictionSampleTests.test_history_unpacking_keeps_time_then_channel_order`.
+
+- **Given:** Two history frames with two channels, packed as four 2-by-3 planes containing values zero through twenty-three.
+- **When:** Unpack the selected model input for recursive forecasting.
+- **Expect:** Frame zero contains planes zero and one, and frame one contains planes two and three.
+- **Why:** Swapping temporal and physical channel axes would feed the wrong state back to the model.
+
+### PI01d — test_one_step_reference_gets_one_time_axis
+
+This test aims to verify that _prediction_sample presents a one-step target as a one-frame reference trajectory.
+
+Method: `PredictionSampleTests.test_one_step_reference_gets_one_time_axis`.
+
+- **Given:** One target with two 2-by-3 channels and no time axis in a one-step dataset.
+- **When:** Read it for prediction inspection.
+- **Expect:** The reference has shape 1-by-2-by-2-by-3 and preserves all target values.
+- **Why:** One-step and rollout inspection must share the same time/channel/spatial contract.
+
+### PI01e — test_one_step_metadata_uses_plural_target_fields
+
+This test aims to verify that _prediction_sample normalizes one-step target metadata without losing its original time.
+
+Method: `PredictionSampleTests.test_one_step_metadata_uses_plural_target_fields`.
+
+- **Given:** A one-step window starting at frame four with target frame six at physical time 43.25.
+- **When:** Prepare its inspection metadata.
+- **Expect:** target_frames is [6], target_times is [43.25], mode is one_step and horizon is one.
+- **Why:** Plot labels must describe the saved observations rather than inventing a new zero-based time axis.
+
+### PI01f — test_rollout_metadata_keeps_original_frames_and_times
+
+This test aims to verify that _prediction_sample retains every saved target identity in a rollout.
+
+Method: `PredictionSampleTests.test_rollout_metadata_keeps_original_frames_and_times`.
+
+- **Given:** A three-frame forecast following input frames four and five, with observation times beginning at 42.5.
+- **When:** Prepare its inspection metadata.
+- **Expect:** The original record, group, input metadata and target frames six through eight remain, with mode rollout and horizon three.
+- **Why:** Forecast leads and physical observation coordinates describe different quantities and must not be confused.
+
+### PI01g — test_preparing_sample_does_not_change_saved_metadata
+
+This test aims to verify that _prediction_sample leaves the authoritative saved sample summary unchanged.
+
+Method: `PredictionSampleTests.test_preparing_sample_does_not_change_saved_metadata`.
+
+- **Given:** A one-step summary containing singular target_frame and target_time keys.
+- **When:** Normalize the selected sample into plotting metadata.
+- **Expect:** The original complete summary still equals its saved copy.
+- **Why:** A derived inspection description must not rewrite the dataset provenance used elsewhere.
+
+### PI01h — test_renderer_receives_each_channels_exact_values
+
+This test aims to verify that _plot_prediction_channels passes the corresponding numerical and predicted channel to each renderer.
+
+Method: `PredictionChannelTests.test_renderer_receives_each_channels_exact_values`.
+
+- **Given:** Five two-channel reference frames and predictions equal to reference plus seven.
+- **When:** Render a separate comparison for each physical channel.
+- **Expect:** Renderer zero receives only channel u and renderer one receives only channel v, without value changes.
+- **Why:** Channel mixing could produce plausible pictures of the wrong physical quantity.
+
+### PI01i — test_renderer_labels_original_frames_and_physical_times
+
+This test aims to verify that _plot_prediction_channels labels every forecast using its original frame and physical time.
+
+Method: `PredictionChannelTests.test_renderer_labels_original_frames_and_physical_times`.
+
+- **Given:** Target frames six through ten at times 43.25 through 43.75 in increments of 0.125.
+- **When:** Prepare the labels shared by the PNG and GIF renderers.
+- **Expect:** The labels are '6 · t=43.25', '7 · t=43.375', '8 · t=43.5', '9 · t=43.625' and '10 · t=43.75'.
+- **Why:** Relabeling a forecast from time zero would misrepresent which part of the saved trajectory was predicted.
+
+### PI01j — test_renderer_labels_channel_units_with_shared_unit_fallback
+
+This test aims to verify that _plot_prediction_channels selects each channel's declared unit or the shared field unit.
+
+Method: `PredictionChannelTests.test_renderer_labels_channel_units_with_shared_unit_fallback`.
+
+- **Given:** Two channels with separate m and m/s units, a shared K unit, or no unit.
+- **When:** Prepare their colorbar labels under each unit declaration.
+- **Expect:** Labels are u (m)/v (m/s), u (K)/v (K), or bare u/v respectively.
+- **Why:** Physical units must remain explicit without inventing missing metadata.
+
+### PI01k — test_snapshot_indices_cover_first_middle_and_last_without_duplicates
+
+This test aims to verify that _plot_prediction_channels selects valid first, middle and last snapshots for short or long horizons.
+
+Method: `PredictionChannelTests.test_snapshot_indices_cover_first_middle_and_last_without_duplicates`.
+
+- **Given:** Forecast horizons of one, two and five frames.
+- **When:** Select the snapshots sent to the PNG renderer.
+- **Expect:** The index lists are [0], [0,1] and [0,2,4] respectively.
+- **Why:** Short forecasts must not repeat the same snapshot or request a frame beyond the available prediction.
+
+### PI01l — test_channel_paths_are_relative_to_the_experiment
+
+This test aims to verify that _plot_prediction_channels reports portable PNG and GIF paths for every channel.
+
+Method: `PredictionChannelTests.test_channel_paths_are_relative_to_the_experiment`.
+
+- **Given:** Two validation channels rendered under an experiment's plots/predictions directory.
+- **When:** Collect their output metadata.
+- **Expect:** Each channel name accompanies relative plots/predictions/val/channel-i.png and .gif paths.
+- **Why:** Moving the experiment directory must not break the saved inspection links.
+
+### PI01m — test_rollout_uses_predictions_without_future_truth_feedback
+
+This test aims to verify that _save_prediction_plots forecasts recursively from each role's initial history without feeding future reference frames to the model.
+
+Method: `PredictionForecastTests.test_rollout_uses_predictions_without_future_truth_feedback`.
+
+- **Given:** Histories ending at three and thirteen, references 100/200/300, and a model that adds one to its newest input.
+- **When:** Inspect three forecast steps for train and validation.
+- **Expect:** Predictions are 4/5/6 and 14/15/16; successive inputs are [1,3], [3,4], [4,5] and the corresponding validation windows.
+- **Why:** Teacher forcing would hide accumulated forecast error and overstate rollout quality.
+
+### PI01n — test_inspection_reads_train_and_validation_only
+
+This test aims to verify that _save_prediction_plots never reads held-out test samples.
+
+Method: `PredictionForecastTests.test_inspection_reads_train_and_validation_only`.
+
+- **Given:** One training and validation sample plus a test dataset that raises on every access.
+- **When:** Save the post-training inspection comparisons.
+- **Expect:** Only train and val are rendered, with one sample read from each selected role.
+- **Why:** Training diagnostics must not consume test data before held-out evaluation.
+
+### PI01o — test_saved_inspection_identifies_best_checkpoint_and_sample_policy
+
+This test aims to verify that _save_prediction_plots records the exact checkpoint and deterministic sample policy used for inspection.
+
+Method: `PredictionForecastTests.test_saved_inspection_identifies_best_checkpoint_and_sample_policy`.
+
+- **Given:** A best checkpoint at checkpoints/best.ckpt and train/validation state-field samples.
+- **When:** Collect the completed inspection description.
+- **Expect:** The relative best checkpoint, state field, first_window_of_smallest_record_id policy and both source records are recorded.
+- **Why:** A picture needs its source model and trajectory identity to be scientifically interpretable.
+
+### PI01p — test_forecasts_use_the_trainers_root_device
+
+This test aims to verify that _save_prediction_plots sends both inspection forecasts to the trainer's selected root device.
+
+Method: `PredictionForecastTests.test_forecasts_use_the_trainers_root_device`.
+
+- **Given:** A trainer whose root device is explicitly CPU and a working analytical forecast model.
+- **When:** Save training and validation predictions while observing rollout calls.
+- **Expect:** Both calls receive exactly the trainer's CPU device.
+- **Why:** Inspection must use the selected execution device instead of assuming CUDA device zero.
+
+### PI01q — test_loader_restores_selected_checkpoint_weights
+
+This test aims to verify that _load_prediction_model restores the explicitly selected checkpoint rather than last-epoch or newly initialized weights.
+
+Method: `PredictionCheckpointTests.test_loader_restores_selected_checkpoint_weights`.
+
+- **Given:** A best checkpoint adding two, a last checkpoint adding nine and a fresh model adding minus five.
+- **When:** Load the best checkpoint through the real OperatorModule checkpoint loader and predict from an input of three.
+- **Expect:** The restored model predicts five exactly and resides on CPU.
+- **Why:** Post-training figures must show the model selected by validation, even when final-epoch weights differ.
+
+### PI01r — test_loading_preserves_cpu_rng_state
+
+This test aims to verify that _load_prediction_model restores the caller's CPU random state after constructing a checkpoint model.
+
+Method: `PredictionCheckpointTests.test_loading_preserves_cpu_rng_state`.
+
+- **Given:** A replacement model factory that deliberately consumes seven Torch random numbers during construction.
+- **When:** Load the best checkpoint while comparing CPU RNG state before and after.
+- **Expect:** The complete RNG state is unchanged.
+- **Why:** Producing inspection artifacts must not perturb later random operations or reproducibility.
+
+## test_prediction_inspection_run.py
+
+### PI02a — test_completed_run_records_independent_training_and_validation_horizons
+
+This test aims to verify that run_training records each inspection's configured forecast horizon.
+
+Method: `PredictionInspectionRunTests.test_completed_run_records_independent_training_and_validation_horizons`.
+
+- **Given:** A real two-channel wave fit with history two, train rollout horizon three and validation rollout horizon two.
+- **When:** Read prediction_plots from the completed result.
+- **Expect:** Training targets frames 2,3,4; validation targets 2,3; both retain input frames 0,1 and their physical times.
+- **Why:** Reusing one role's horizon would mislabel the other role's prediction inspection.
+
+### PI02b — test_selection_uses_the_smallest_record_in_each_saved_role
+
+This test aims to verify that prediction inspection selects the smallest saved record ID independently of dataset order.
+
+Method: `PredictionInspectionRunTests.test_selection_uses_the_smallest_record_in_each_saved_role`.
+
+- **Given:** Post-fit datasets reordered by descending record ID, with distinct saved train, validation and test memberships.
+- **When:** Read the two selected inspection identities.
+- **Expect:** Each record/group pair is the smallest record ID in its own role and neither selected record belongs to test.
+- **Why:** An arbitrary first batch or catalog record could choose a different trajectory or cross a scientific role boundary.
+
+### PI02c — test_each_wave_channel_has_a_readable_png_and_complete_gif
+
+This test aims to verify that real prediction rendering publishes both image formats for every field channel.
+
+Method: `PredictionInspectionRunTests.test_each_wave_channel_has_a_readable_png_and_complete_gif`.
+
+- **Given:** Completed train and validation inspections of a two-channel wave trajectory.
+- **When:** Open each channel's manifest paths with Pillow.
+- **Expect:** Each role has two named channels, readable PNG files and GIFs containing exactly its forecast-frame count.
+- **Why:** A completed result must link to actual multichannel inspection artifacts, not only promise filenames.
+
+### PI02d — test_rendered_predictions_match_an_independent_best_checkpoint_forecast
+
+This test aims to verify that inspection predictions come from the selected best checkpoint.
+
+Method: `PredictionInspectionRunTests.test_rendered_predictions_match_an_independent_best_checkpoint_forecast`.
+
+- **Given:** A completed wave fit whose live model and last checkpoint were deliberately changed to constant outputs 123 and 456 before inspection.
+- **When:** Independently load the untouched best checkpoint and recursively forecast each selected history.
+- **Expect:** Every rendered prediction channel exactly matches that independent CPU forecast and the manifest points to best_checkpoint.
+- **Why:** Plotting the final in-memory model or last checkpoint could misrepresent the model selected by validation.
+
+### PI02e — test_rendered_reference_uses_the_selected_saved_target_observations
+
+This test aims to verify that prediction inspection renders the selected trajectory's actual saved target values.
+
+Method: `PredictionInspectionRunTests.test_rendered_reference_uses_the_selected_saved_target_observations`.
+
+- **Given:** Saved two-channel wave trajectories and the completed inspection manifest.
+- **When:** Compare each renderer reference array to the independently loaded record at the manifest's target frames.
+- **Expect:** Values exactly equal the saved observations after the explicit float32 training cast.
+- **Why:** A correct prediction paired with another trajectory or offset target would make the visual error misleading.
+
+### PI02f — test_inspection_completes_without_reading_test_fields
+
+This test aims to verify that training and post-fit inspection never slice held-out test fields.
+
+Method: `PredictionInspectionRunTests.test_inspection_completes_without_reading_test_fields`.
+
+- **Given:** All test records raise on field access at the selected-dataset boundary after saved-artifact verification.
+- **When:** Complete the real fit and render its prediction artifacts.
+- **Expect:** Successful completion, every saved test record guarded, and no test inspection entry or directory.
+- **Why:** Automatic inspection must remain within the selected train and validation data.
+
+### PI02g — test_benchmark_worker_publishes_one_step_inspections
+
+This test aims to verify that a shared-data benchmark worker publishes one-step prediction inspections through the common result hook.
+
+Method: `PredictionInspectionPublicationTests.test_benchmark_worker_publishes_one_step_inspections`.
+
+- **Given:** One small FNO benchmark run with scalar diffusion data and one-frame histories.
+- **When:** Prepare shared data and complete its real worker fit.
+- **Expect:** The completed result contains train and validation inspections targeting frame one, with readable one-frame GIFs.
+- **Why:** The benchmark replaces run-metadata callbacks but must retain automatic prediction artifacts.
+
+### PI02h — test_nonzero_rank_does_not_enter_prediction_or_result_publication
+
+This test aims to verify that _save_result performs no publication on nonzero ranks.
+
+Method: `PredictionInspectionPublicationTests.test_nonzero_rank_does_not_enter_prediction_or_result_publication`.
+
+- **Given:** A nonzero-rank trainer with no logger or model, and a prediction writer that deliberately raises if called.
+- **When:** Request result publication.
+- **Expect:** The call returns without entering the writer or creating the output directory.
+- **Why:** Distributed workers must not race to render and publish the same result artifacts.
+
+### PI02i — test_prediction_failure_prevents_a_completed_result
+
+This test aims to verify that _save_result does not declare completion after prediction inspection fails.
+
+Method: `PredictionInspectionPublicationTests.test_prediction_failure_prevents_a_completed_result`.
+
+- **Given:** A rank-zero trainer, a successful loss-plot stub and a prediction writer that raises an intentional rendering failure.
+- **When:** Publish the result.
+- **Expect:** The failure propagates and result.json is absent.
+- **Why:** A completed run must not advertise missing required prediction artifacts.
+
+### PI03a — test_two_rank_fit_renders_and_publishes_once_after_training
+
+This test aims to verify that a real two-rank CPU fit renders prediction inspections once on global rank zero.
+
+Method: `DistributedPredictionInspectionTests.test_two_rank_fit_renders_and_publishes_once_after_training`.
+
+- **Given:** A two-process FNO experiment with one-step train/validation data and a worker probe around the actual prediction writer.
+- **When:** Launch the full CLI through torchrun and finish post-fit rendering after distributed training.
+- **Expect:** Exactly one writer call reports rank zero; one completed result links to readable train and validation PNG/GIF pairs.
+- **Why:** Rank checks and device handling must still work after Lightning finishes and tears down the distributed fit.

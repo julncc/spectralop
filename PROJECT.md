@@ -22,12 +22,38 @@ for odd heights; width may be odd. The initial verification target is CPU
 float32. Other precisions, accelerator behavior and output resizing are not
 part of this first contract.
 
-The default profile uses grid coordinates on `[0, 1)^2`, two-layer lifting and projection
-with hidden width twice the operator width, GELU, instance normalization, a
-linear spectral skip and a soft-gated channel-MLP skip. It uses no padding,
+The default profile uses grid coordinates on `[0, 1)^2` and one biased pointwise
+linear lifting from the augmented input directly to the operator width, without
+an activation. Native `lifting_channel_ratio=0` implements this map. Projection
+has two layers with intermediate width twice the operator width and GELU. Hidden
+blocks use GELU, no hidden normalization, a linear spectral skip and a soft-gated
+channel-MLP skip. It uses no padding,
 dropout, factorization, resolution scaling or preactivation. The mode counts
 follow neuralop's full-spectrum convention, including `m // 2 + 1` retained
 bins on the real FFT axis.
+
+All four model families and the transport predictor inherit the linear lift;
+U/IU conversion retains it. Their coordinate features and projection/block
+structure remain unchanged. This is a supported native configuration rather
+than the backend's default two-layer lift. Existing two-layer checkpoints have
+incompatible parameter shapes and are rejected without conversion. Constructor
+metadata and architecture reports record the new shape, with no applied lifting
+activation. Removing a layer also changes initialization RNG consumption; equal
+seeds do not promise the old values for later parameters.
+
+The backbone accepts `norm=None` by default and `norm="instance_norm"` for
+optional per-sample/channel spatial normalization. The native option has epsilon
+1e-5, no affine parameters and no running statistics. It applies before the
+spectral skip addition and after the channel MLP plus its skip. The choice is
+saved as explicit extra state and checked during standalone and nested loading;
+matching tensor keys alone cannot distinguish these architectures. Native FNO
+states require an explicit matching choice in construction metadata when imported.
+Old development states without the new declaration are rejected.
+
+All current model builders and the transport predictor inherit the new default.
+Public per-model and predictor selectors, JSON exposure and U/IU effective-choice
+handling remain subsequent review units. U/IU blocks have no normalization;
+backbone extra state in those models records base-construction provenance.
 
 `build_operator` accepts `positional_embedding="grid"` or `None`. The default
 retains the raw grid. `None` disables automatic coordinates when a caller
@@ -66,7 +92,10 @@ file; the complete SNO spectral layer includes its bank, basis and integration.
 | Supervised training | Wrap an existing model with MSE/MAE, Adam/AdamW, optional plateau scheduling, epoch metrics and Lightning checkpoints | Implemented in the training subpackage; CPU and two-process Gloo checks |
 | Package organization | Separate models, layers, training and visualization with distinct implementation filenames and shared helpers in `utils.py` | Implemented; callers use canonical imports, without pre-release compatibility wrappers |
 | Configured experiment | Reuse verified Datum data or generate it if absent; select one saved fold and slice adjacent frame/history pairs; construct and train a model | Implemented in `training/runner.py`; ready for review |
+| Transport pretraining | Train only the predictor on saved train windows, then start a fresh joint optimizer | Implemented for LSNO/LFNO, including U/IU variants; history defaults to ten. |
 | Trajectory pairing | Slice next-frame samples within saved roles, pack chronological history channels and retain per-sample lineage | Implemented in `training/trajectory_pairs.py` and wired into JSON training; ready for review |
+| Rollout sequences | Select one initial history and an explicit consecutive target horizon per saved record | Implemented in `training/trajectory_pairs.py` and wired independently to configured joint training and validation; pretraining retains train-only one-step windows. |
+| Differentiable rollout objective | Feed predictions back and sum per-step task/transport losses through the full graph | Implemented with explicit Python evaluation and Lightning dispatch, persisted mode/horizon/checkpoint settings, summed and per-step metrics. |
 | Generated-problem benchmark | Prepare each case once and launch each model/history fit on every saved fold in its own process | Implemented in `training/benchmark.py` with `examples/all_problems.json`. Full campaign and GPU execution remain unverified. |
 | Evaluation | Score autoregressive rollouts on saved test folds and compare validation-selected checkpoints in PNG and GIF field/error plots | Implemented in `training/evaluate.py` with per-step L2, relative L2, MAE and SSIM. |
 | Extended experiment orchestration | Add resume and optional tracking | Planned |
@@ -516,10 +545,105 @@ modules will be introduced with actual tested behavior.
 `OperatorModule(model, loss="mse", optimizer={"name": "adamw", "lr": 1e-3, "weight_decay": 0.0})` trains
 the supplied model object directly. Batches are explicit finite float32 BCHW
 input/target pairs; predictions must match targets exactly. MSE and MAE use mean
-reduction. A nested optimizer object chooses Adam or AdamW. AdamW applies decay
-to matrix/tensor weights and exempts biases, normalization and scalar/vector
-parameters. An optional plateau scheduler monitors validation loss; checkpoint
-resume applies a saved pending observation exactly once. Each unique trainable
+reduction. The Python objective and adapter also accept `loss="relative_l2"`:
+each example contributes its error norm divided by its target norm over all
+channels and spatial entries, then those ratios are averaged. Zero-norm targets
+raise an error, even at exact zero agreement; no epsilon or example skipping is
+used. Subtraction and norms use float64 internally and return a finite float32
+scalar. Exact nonzero agreement has a zero subgradient. This does not guarantee
+representable gradients for extremely small target norms. JSON configuration
+and automatic loss-plot labels also support relative L2.
+
+`OperatorModule` also accepts `alignment_weight=0.0` and `velocity_weight=0.0`.
+Positive coefficients require LSNO/LFNO, including U/IU variants. Alignment
+uses the selected supervised loss on `aux["warped"][:, model.residual_channels]`
+and targets, requiring an explicit residual mapping. Velocity regularization
+is the sum over streams of mean squared velocity components across batch and
+space: no mean over streams, physical grid factor or extra one-half factor.
+Its units are normalized map coordinates. Both terms preserve predictor gradients;
+zero coefficients skip their computation and preserve the supervised objective.
+
+The total is task + alignment_weight*alignment + velocity_weight*velocity.
+Velocity reduction and weighted addition use float64 internally and return
+finite float32. Both stages log raw `task_loss`, `alignment_loss` and
+`velocity_penalty` alongside total `loss`, with `train_`/`val_` prefixes and
+sample-weighted distributed epoch means. Disabled components log zero. Validation
+selection/scheduling on `val_loss` observes the same weighted total. Coefficients
+are checkpointed; changed or missing values are rejected on replay. JSON
+configuration now resolves omitted coefficients to 0.2 and 0.001 for LSNO/LFNO
+(including U/IU), or zero for FNO/SNO. Explicit values override each independently;
+positive non-Lagrangian coefficients and missing alignment mappings fail during
+parsing. The direct Python adapter keeps its zero defaults. Resolved coefficients
+are passed to training and recorded in saved configuration and checkpoints.
+The benchmark resolves them per model and already derives latest-frame residual
+indices. Automatic plots still name the base MSE/MAE despite plotting the total;
+label correction and separate component plots remain pending. Model inference
+and scientific data handling are unchanged.
+
+`OperatorModule.rollout_objective(inputs, targets, checkpoint_steps=True)`
+evaluates an explicit future sequence. Inputs are finite float32
+`(B,history*C,X,Y)` and targets are finite float32 `(B,horizon,C,X,Y)`. Batch,
+grid and device must agree; packed input channels must be a multiple of target
+channels. The complete batch is validated before forward. Each step drops the
+oldest C input channels and appends the prediction, preserving history length.
+Targets never enter the evolving history and predictions retain their graphs.
+
+The return value is `(predictions, terms)`: predictions retain the target-time
+axis, and terms contains the summed `loss`, `task_loss`, `alignment_loss` and
+`velocity_penalty`. The existing per-step weighted total and raw component
+reductions are shared with ordinary one-step training. All terms sum over time
+using float64 accumulation and checked float32 outputs. The optional mean
+reduction divides before conversion, avoiding overflow of a temporary sum when
+the requested mean is representable. Relative L2 normalizes
+each example at each frame, not over the whole trajectory. Divide logged sums
+by horizon for per-step means. This method performs no backward, optimization,
+model-mode change or logging; the caller chooses when to backpropagate.
+
+Optional nonreentrant activation checkpointing recomputes each step's prediction
+and loss terms during backward with PyTorch RNG preservation. Inputs need not
+require gradients for model parameters to learn. Custom model forwards must
+not mutate inputs or persistent state during recomputation; disable checkpointing
+for such models. In no-grad contexts, calls run without checkpointing. Full
+gradient flow is retained, with no teacher forcing or truncated gradients.
+Fold separation belongs to sequence construction, not this tensor-level method.
+`training.mode="rollout"` enables this objective in Lightning with a required
+positive `training.horizon` and boolean `checkpoint_steps` (default true).
+One-step mode remains the default and rejects an unused horizon. Configuration
+rejects history+horizon exceeding a declared generated T before simulation.
+Loaded records are checked independently. Training metrics retain temporal sums
+and add explicit `*_per_step` means; all settings persist in JSON and checkpoints.
+`validation_mode="rollout"` and an explicit `validation_horizon` select one
+initial-history sequence per validation trajectory independently of training.
+Prediction feedback uses no future observations and records no gradient graph.
+The per-step mean of the configured weighted objective is `val_loss`, also
+logged as `val_rollout_loss`; raw task, alignment and velocity metrics are
+time means. Epoch means weight trajectory samples and synchronize across ranks.
+Best-checkpoint selection, early stopping and plateau scheduling all read this
+`val_loss`. Settings persist in JSON and checkpoints; continuation rejects a
+different validation mode or horizon. Explicit one-step validation remains
+available, and is the default for standalone API callers. Transport
+pretraining temporarily selects train-only one-step windows, then restores the
+joint data mode even if its fit raises. Metadata records each role's sample unit,
+input/target shape and axes, frame indices, physical times and saved identities.
+The input axis declaration is named `input_tensor_axes`. Role target axes include
+time only for rollout. Loss plots explicitly distinguish the training temporal
+sum from the validation temporal mean. Automatic pipeline resume is not provided.
+
+A nested optimizer object chooses Adam or AdamW, each with a finite nonnegative
+weight_decay and a saved decay_policy. Adam uses coupled L2 regularization in
+its moments; AdamW applies decoupled weight decay. Policy `all` applies decay to
+every trainable parameter. Policy `selective` exempts biases, normalization and
+scalar/vector parameters. Adam defaults to `all`; AdamW defaults to `selective`.
+Zero decay disables regularization. Frozen parameters are omitted and each
+shared trainable parameter appears once. Resume rejects a changed decay policy.
+Optional step scheduling multiplies learning rates by `gamma`
+(default 0.5) after every explicitly configured positive `step_size` joint
+epochs. It runs once per epoch, requires no validation metric and does not
+rescale its interval when the epoch budget changes. The 500-epoch campaign
+uses `step_size=100` and `gamma=0.5`. Plateau scheduling remains available;
+it monitors validation loss and checkpoint resume applies a saved pending
+observation exactly once. Step scheduling restores its saved counter and
+learning rates without that observation replay. Each unique trainable
 parameter appears once. The Trainer owns devices, distributed execution, clipping,
 accumulation, checkpoint I/O and logging. Precision is restricted to 32-true.
 
@@ -539,6 +663,81 @@ optimizer/scheduler settings, including overrides passed to load_from_checkpoint
 Checkpoint loading requires a rebuilt architecture; full resume also restores
 optimizer state and progress. Seeds, data provenance and stochastic-loader state
 are not inferred or promised to replay exactly.
+
+## Transport-only pretraining
+
+Configured LSNO and LFNO runs, including U/IU variants, begin with a train-only
+transport stage. FNO/SNO default to zero pretraining epochs. The configuration
+accepts `pretraining.epochs`; omission resolves to `max(1, max_epochs // 10)`
+for Lagrangian models, and explicit zero disables the stage. Positive budgets
+require an explicit residual channel mapping. History defaults to ten in both
+JSON configuration and the public pairing API; other positive lengths remain
+supported. The supplied benchmark uses history ten.
+
+Select the saved fold's train membership before constructing windows. For a
+trajectory of T frames and history H, every start s=0,...,T-H-1 supplies
+
+\[
+X_s=[u_s,\ldots,u_{s+H-1}],\qquad y_s=u_{s+H}.
+\]
+
+Shuffle these observed windows each epoch. A 100-frame trajectory supplies 90
+pairs at H=10, or 2,700 unique pairs from 30 training trajectories. The predictor
+reads the entire history; the benchmark's residual mapping selects only the
+latest frame for supervision. No window crosses a trajectory or role boundary.
+Validation/test supply no optimization samples, gradients, normalization fit or
+checkpoint-selection scores during this stage. Loading still verifies saved
+arrays and identities in the complete scientific preparation.
+
+The reusable `model.transport(x)` operation computes the existing learned map
+and returns selected warped channels plus transport diagnostics. Both full
+forward and transport-only forward share the same composition and sampling
+implementation. The correction core is bypassed, with its trainability flags
+frozen during the distributed stage and restored afterwards. Its parameters and
+buffers stay unchanged.
+
+\[
+L_{\mathrm{pre}}=\ell(u_{s+H-1}\circ\phi(X_s),y_s)
+ +\lambda_v\sum_k\operatorname{mean}_{b,c,x,y}(v_{b,k,c,x,y}^{2}).
+\]
+
+The field coefficient is one, independently of the joint alignment coefficient.
+The field objective and velocity coefficient come from the training settings;
+the configured velocity default is 0.001. Stream penalties are summed, with
+components, batch and spatial entries averaged within each stream. A zero
+velocity weight skips that term and logs zero. All history frames condition the
+map; they are not separate prediction horizons or supervision targets.
+
+The first stage uses Adam on predictor parameters only, at the configured joint
+learning rate, with zero decay, no scheduler, no clipping and no accumulation.
+It has a fixed epoch budget without validation or early stopping. The joint
+stage starts a fresh configured optimizer and scheduler on the retained weights.
+The joint scheduler starts at joint epoch one, so the transport stage does not
+advance its epoch counter or reduce its starting learning rate.
+Fifty pretraining epochs followed by 500 joint epochs are 550 requested epochs;
+early stopping can shorten only the joint stage. Both stages use the configured
+devices and launcher, with fresh Lightning strategy instances. They reuse one
+successfully prepared datamodule instance, but construct pairs for their own
+roles. New runs still refuse existing output artifacts.
+
+`pretraining/` contains run metadata, train-pair lineage, a CSV with total,
+alignment and velocity terms, a train-only loss plot, the last checkpoint and a
+completion result with its epoch/step budget. Checkpoints identify the stage and
+save the predictor optimizer state alongside the complete model state. A
+pretraining adapter checkpoint rejects a changed loss, learning rate or velocity
+coefficient. Joint metrics/checkpoints keep their existing locations, and the
+final result points to the completed pretraining result.
+
+The runner does not automatically resume an interrupted experiment or cross a
+stage boundary on restart. Full pipeline resume, explicit RNG replay and elapsed
+time accounting remain future work; saved optimizer/model state alone is not a
+claim of exact stochastic replay.
+
+Correctness coverage includes train-only pair lineage and all starts, core
+bypass, unchanged core state, predictor updates, field coefficient one, raw loss
+logging, zero-epoch skip, fresh joint optimizer counters, stage artifact
+separation, preparation reuse and two-process stage transitions. Each executable
+test documents its concrete inputs, expected result and reason.
 
 ## Configured experiments
 
@@ -573,8 +772,8 @@ Imports are verified before and after copying. Distinct import and experiment
 directories cannot be nested; the experiment path must be new.
 
 The selected saved fold is authoritative. `data.history` counts input frames
-and defaults to one. Each TCXY trajectory of T frames contributes T − history
-next-frame samples, sliding by one frame. History one gives frame-to-frame
+and defaults to ten. In one-step mode, each TCXY trajectory of T frames
+contributes T − history next-frame samples, sliding by one frame. History one gives frame-to-frame
 training. Larger histories flatten time then channel into `history * C` input
 channels, with C target channels. Each record is sliced independently after
 membership selection. Whole scientific groups retain their saved roles.
@@ -585,6 +784,24 @@ groups must match the saved fold. Each sample exposes record/group IDs, frame
 indices and physical times through `sample_info`. Target values never enter
 that sample's input; their reuse in later windows within the same role is
 expected. Returned tensors have independent writable storage.
+
+`training.trajectory_pairs.trajectory_rollout` constructs one sequence per
+selected record, always beginning at frame zero. It requires an explicit
+positive integer `horizon`, defaults to `history=10`, and selects only train
+unless roles are explicitly supplied. Inputs pack frames `[0:history]` into
+`(history*C,X,Y)`; targets retain frames `[history:history+horizon]` in
+`(horizon,C,X,Y)`. A record must contain that many frames; no padding, joining,
+additional window origins or random sampling occurs. Longer records are allowed.
+The description records `horizon` and `target_shape`. `sample_info` records each
+record/group identity and all input/target indices and physical times.
+
+Both APIs validate all fold roles and catalog identities before reading any
+fields. Unselected fields are not accessed by the slicer. Related fragments
+within one role remain separate records, and future targets never enter their
+own initial history. Undeclared ancestry and content duplicates under unrelated
+identities remain undetectable. Rollout mode uses the sequence API for joint
+training; train-only transport pretraining, validation and validation-loss
+checkpoint selection continue to use one-step windows.
 
 Channel names, units and spatial grids must agree. Each trajectory has a
 uniform observation interval shared across selected records (relative tolerance
@@ -607,10 +824,11 @@ thread environment settings, and remote processes must be launched externally
 with shared paths. Tests cover real local launches and simulated node ranks;
 physical multi-host networking, Slurm allocations and GPU execution remain unverified.
 
-Training uses 32-true precision, Adam/AdamW, optional plateau scheduling, MSE/MAE,
+Training uses 32-true precision, Adam/AdamW, optional step or plateau scheduling, MSE/MAE/relative L2,
 accumulation, gradient clipping and optional validation-loss early stopping.
-Validation pair counts must be divisible by the total rank count so padded
-samples cannot bias model selection. Training may pad examples to balance ranks. Generation, splitting
+Lightning may pad training or validation samples to balance ranks; repeated
+samples contribute to the reported mean. The supplied sixteen validation
+trajectories divide evenly across eight ranks. Generation, splitting
 and training use separate seeds. Seeds do not guarantee deterministic CUDA
 interpolation gradients or replay across environments.
 
@@ -622,11 +840,40 @@ checkpoints, and a completion summary. The portable configuration uses relative
 paths, while request.json records the original resolved request. Moving the
 complete folder preserves its data, model configuration and checkpoint lookup.
 Global rank zero plots the actual CSV observations after fitting; no smoothing
-or loss recomputation is applied. The training extra includes Matplotlib.
-result.json is written only after the loss plot succeeds.
+or loss recomputation is applied. It also restores the best validation checkpoint
+and renders one deterministic training and validation sample: the earliest window
+of the smallest record ID in each role. Each physical channel has a PNG comparing
+truth, predictions and signed errors at the first, middle and last forecast,
+plus a GIF of every forecast frame. One-step samples have one forecast; rollout
+samples use the role's configured horizon with predicted-frame feedback.
+The existing role datasets supply values and original frame/time labels; no test
+fields are read. These examples neither update weights nor change checkpoint
+selection and are omitted during transport-only pretraining.
+The completion summary records selected identities, frame/time lists, checkpoint
+and relative media paths under prediction_plots. Standalone and benchmark fits
+share this completion step; existing completed fits are not backfilled.
+The training extra includes Matplotlib. result.json is written only after all
+loss and prediction plots succeed.
 Existing outputs are refused; incomplete
 outputs remain available for diagnosis. The data identity records metadata
 checksums and the preparation digest, not a source-code revision.
+
+Resolved architecture persistence is implemented in the training callbacks.
+Each standalone or benchmark fit saves `architecture.json` and embeds the same
+report under `resolved_architecture` in its checkpoints. The report reads actual
+core and predictor modules after U/IU conversion, including widths, activation,
+normalization, coordinates, spectral support, shear schedule, transport settings
+and backend versions. Constructor initialization policies are explicitly separate
+from learned weights. Real-scalar parameter counts deduplicate shared weights,
+count complex entries twice and distinguish total capacity from current
+trainability. Fixed buffers are counted separately in bytes.
+
+Transport pretraining saves its own report with the correction core frozen;
+joint reporting observes restored trainability. Reporting neither executes the
+model nor consumes RNG. Only global rank zero publishes JSON; existing artifacts
+are refused. Configuration remains the reconstruction source. These inspection
+reports do not add a new checkpoint compatibility guard, infer a source revision,
+or backfill existing experiments.
 
 Next units may add normalization fitted only on training members,
 config-driven checkpoint resume and a tracking interface such as MLflow.
@@ -648,22 +895,34 @@ The supplied configuration contains 15 cases: isotropic and anisotropic
 diffusion; isotropic and anisotropic waves; Fourier, bent-ridge and anisotropic
 ridge advection; inviscid and viscous Burgers; sheared stripes; Navier–Stokes
 vorticity; Euler vortex patches; polygonal shocks; spiral shocks; and decaying
-turbulence. Four model families, histories 1 and 5, and five folds produce
-40 fits per case and 600 fits in total. Each
-case saves 50 float32 trajectories at N=256, T=100, dt=0.01 and stride=1,
-covering times 0.00 through 0.99. Group K-fold with split seed 43 assigns
-30/10/10 trajectories to train/validation/test per fold. Every trajectory
-appears in validation once and in test once. Histories 1 and 5 yield respectively
-2,970/2,850 training pairs and 990/950 pairs in each held-out role.
+turbulence. Four model families, history 10 and rollout horizon 30 produce
+four fits per case and 60 fits in total. Each case saves 64 float32 trajectories
+at N=256, T=100, dt=0.01 and stride=1, covering times 0.00 through 0.99.
+A single repeated holdout with split seed 43 assigns 32/16/16 trajectories to
+train/validation/test. Joint training uses 32 sequence samples; validation has
+16 initial-history sequences with horizon 30. Test evaluation defaults explicitly
+to first forecast frame 10 and horizon 30, independently of discovered fits or
+saved validation settings. All three stages target frames 10–39. Optional
+transport pretraining has 2,880 train windows.
+Group K-fold remains available for separately configured comparisons.
 
-Each case root under `runs/all-problems-kfold/` owns `data/`,
-`preparation.json`, `split.csv` and `folds.csv`. Its 40 fits live under
-`runs/<model>-history-<H>-fold-<i>` with independent settings,
-checkpoints, CSV metrics, loss plots and completion summaries. Scientific
-arrays are shared within a case rather than copied into every fit. Model
-channels are derived from the declared field channels and history; LSNO/LFNO
-use the newest frame for their residual. A history-five wave input has 10
-channels, a two-channel target and residual indices `[8, 9]`.
+The evaluation API accepts `first_forecast_frame=10` and `horizon=30`; the CLI
+exposes `--first-forecast-frame` and `--horizon`. History ten reads frames 0–9;
+history one reads frame 9. Both forecast the same targets regardless of which
+other fits have completed. An origin before a model's required history or an
+interval extending beyond any scored or illustrated trajectory is rejected
+before model inference. Each metric row records the actual saved physical time,
+and summaries and comparison metadata retain the origin and horizon. At dt=0.01,
+targets span times 0.10–0.39. The 100-frame simulation budget and all observed
+training windows used by transport pretraining remain unchanged.
+
+Each case root under `runs/all-problems-rollout/` owns `data/`,
+`preparation.json`, `split.csv` and `folds.csv`. Its four fits live under
+`runs/<model>-history-<H>` with independent settings, checkpoints, CSV metrics,
+loss plots and completion summaries. Scientific arrays are shared within a
+case. Model channels are derived from the declared field channels and history;
+LSNO/LFNO use the newest frame for their residual. A history-ten wave input has
+20 channels, a two-channel output frame and residual indices `[18, 19]`.
 
 Published run configurations use `output_dir: "."` and `data.path: "../.."`;
 reload them through benchmark `--worker`, not the standalone runner. Moving
@@ -672,9 +931,17 @@ integrity checks and match the requested source and split. Existing run
 settings must match exactly. A started fit cannot be resumed or overwritten;
 unstarted workers may be launched explicitly, or a new root chosen.
 
-The example uses up to 100 epochs with early-stopping patience 30, eight GPUs,
-per-rank batch size 32, hidden width 16,
-four correction layers, AdamW at learning rate 0.001 with weight decay 0.0001,
+With eight ranks, the 32 joint-training sequences give one global batch and one
+optimizer update per epoch at accumulation one. Validation divides into two
+trajectories per rank without padding. The shared loader size gives transport
+pretraining 90 optimizer updates per epoch. These different update counts must
+be considered when comparing epoch budgets. Sequential predicted feedback and
+checkpoint recomputation mean fewer updates do not imply lower wall time; GPU
+memory, throughput and learning performance require direct measurement.
+
+The example uses up to 500 joint epochs with early-stopping patience 150, eight GPUs,
+per-rank batch size four, hidden width 16,
+four correction layers, AdamW at learning rate 0.001 with selective weight decay 0.0001,
 and four generation workers. FNO/LFNO correction cores use 32 × 32 modes;
 SNO/LSNO use the full-grid bank with the same explicit
 `shears: [1, 1, 2, 2, 4, 4, 8]` directional schedule. This fixed bank setting
@@ -683,9 +950,18 @@ Neither bandwidth nor parameter count is
 matched automatically. Internal `max_step` limits are separate from saved
 observation intervals and do not establish numerical convergence.
 
-Both histories allow total world sizes 1, 2, 5 or 10 without validation
-padding. With eight ranks, Lightning repeats two validation pairs per fold
-for each history. A single-node coordinator can select one case with
+StepLR halves the joint learning rate after every 100 completed joint epochs,
+preserving five learning-rate blocks across the full budget. Validation runs
+once per joint epoch, so patience 150 allows the first reduction before early
+stopping can end a stalled run. Scheduler reductions do not reset patience.
+
+LSNO/LFNO additionally use fifty transport-only epochs on training windows,
+with the same history and learning rate, predictor-only Adam and zero decay.
+FNO/SNO skip this stage. Pretraining uses no validation selection or early stop.
+
+History ten initializes a 30-frame forecast on each of sixteen validation trajectories.
+With eight ranks, each rank receives two trajectories without sampler padding.
+A single-node coordinator can select one case with
 `--case-index "$SLURM_ARRAY_TASK_ID"`. All tasks share the configured
 `output_dir`, with separate case directories immediately below it.
 The first two indices select turbulence and Fourier Navier–Stokes, followed
@@ -693,7 +969,7 @@ by Euler vortex patches, the four Burgers cases and sheared stripes.
 To distribute a single fit across nodes, use `--prepare-only` followed by an
 external `--worker` launch with matching node and device counts. The full N=256 campaign,
 GPU execution and physical multi-node launches remain unverified. Raw fields
-alone require approximately 20.75 GiB, with additional artifacts and eager
+alone require approximately 26.56 GiB, with additional artifacts and eager
 per-rank memory use.
 
 The benchmark runs the case/model/history matrix over every group K-fold

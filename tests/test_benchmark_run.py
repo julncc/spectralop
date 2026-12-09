@@ -28,6 +28,12 @@ def tiny_benchmark(root, *, wave=False):
     example = Path(__file__).resolve().parents[1] / "examples" / "all_problems.json"
     config = json.loads(example.read_text())
     config["output_dir"] = str(root / "experiments")
+    config["histories"] = [1, 5]
+    config["pretraining"] = {"epochs": 0}
+    config["training"].update(
+        mode="one_step", horizon=None,
+        validation_mode="one_step", validation_horizon=None,
+    )
     config["data"].update(n_records=6, workers=1)
     config["data"]["parameters"].update(N=8, T=6)
     config["data"]["split"] = {

@@ -37,11 +37,11 @@ def native():
         n_modes=(5, 7),
         n_layers=3,
         conv_module=SpectralConv,
-        lifting_channel_ratio=2,
+        lifting_channel_ratio=0,
         projection_channel_ratio=2,
         positional_embedding="grid",
         non_linearity=F.gelu,
-        norm="instance_norm",
+        norm=None,
         complex_data=False,
         use_channel_mlp=True,
         channel_mlp_dropout=0.0,
@@ -130,7 +130,8 @@ class FNOTests(unittest.TestCase):
 
         Test ID: N01c
         Given: Public and native models seeded with 17, three input channels, two output
-            channels, width six, modes (5, 7), three layers and a shared 8 by 9 input.
+            channels, width six, modes (5, 7), one biased affine lift, three blocks
+            and a shared 8 by 9 input.
         When: Evaluate both models on the deterministic sine-valued input.
         Expect: Their output tensors are exactly equal without a numerical tolerance.
         Why: Missing constructor arguments or changed surrounding blocks would alter the result.

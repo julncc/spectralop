@@ -28,8 +28,8 @@ class LossCurveTests(unittest.TestCase):
     def write(self, rows):
         self.path.write_text(rows, encoding="utf-8")
 
-    def plot(self, *, loss="mse"):
-        figure, axes = plot_training_losses(self.path, loss=loss)
+    def plot(self, *, loss="mse", validation=True):
+        figure, axes = plot_training_losses(self.path, loss=loss, validation=validation)
         self.addCleanup(figure.clear)
         return figure, axes
 
@@ -330,12 +330,12 @@ class LossCurveTests(unittest.TestCase):
         Test ID: LC01t
         Given: A valid CSV and loss set to rmse, null or an integer.
         When: Request the plot.
-        Expect: ValueError identifies mse and mae as the supported labels.
+        Expect: ValueError identifies mse, mae and relative_l2 as the supported labels.
         Why: An incorrect objective label would misstate the saved values' meaning.
         """
         self.write("epoch,train_loss,val_loss\n0,1,2\n")
         for loss in ("rmse", None, 1):
-            with self.subTest(loss=loss), self.assertRaisesRegex(ValueError, "mse or mae"):
+            with self.subTest(loss=loss), self.assertRaisesRegex(ValueError, "mse, mae or relative_l2"):
                 self.plot(loss=loss)
 
     def test_module_import_does_not_import_matplotlib(self):
@@ -359,6 +359,88 @@ class LossCurveTests(unittest.TestCase):
             [sys.executable, "-B", "-c", code], capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_train_only_plot_preserves_observations_without_validation(self):
+        """This test aims to verify that plot_training_losses renders the observed training curve without requiring validation data.
+
+        Test ID: LC02a
+        Given: A CSV contains only epoch and train_loss with observations (2,0.5) and (0,4).
+        When: Plot with validation=False.
+        Expect: One line named Train has points (0,4) and (2,0.5), and the title names only training loss.
+        Why: A training-only warmup must produce an inspection artifact without fabricated held-out measurements.
+        """
+        self.write("epoch,train_loss\n2,0.5\n0,4\n")
+        _, axes = self.plot(validation=False)
+        self.assertEqual(len(axes.lines), 1)
+        self.assertEqual(axes.lines[0].get_label(), "Train")
+        np.testing.assert_array_equal(axes.lines[0].get_xydata(), [[0, 4], [2, 0.5]])
+        self.assertEqual(axes.get_title(), "Training loss")
+
+    def test_validation_setting_requires_a_boolean(self):
+        """This test aims to verify that plot_training_losses rejects nonboolean validation selectors.
+
+        Test ID: LC02b
+        Given: A valid CSV and validation equal to zero, one, null, a string or a list.
+        When: Request each plot.
+        Expect: TypeError names validation and requires a boolean.
+        Why: A mistyped setting must not silently hide or demand held-out metrics.
+        """
+        self.write("epoch,train_loss,val_loss\n0,1,2\n")
+        for value in (0, 1, None, "false", []):
+            with self.subTest(value=value), self.assertRaisesRegex(TypeError, "validation must be a boolean"):
+                self.plot(validation=value)
+
+    def test_train_only_plot_still_requires_training_column(self):
+        """This test aims to verify that plot_training_losses requires a named train_loss column in training-only mode.
+
+        Test ID: LC02c
+        Given: A CSV has epoch and val_loss but no train_loss column.
+        When: Plot with validation=False.
+        Expect: ValueError requires epoch and train_loss columns.
+        Why: A held-out curve must not be relabeled as a training observation.
+        """
+        self.write("epoch,val_loss\n0,1\n")
+        with self.assertRaisesRegex(ValueError, "epoch and train_loss columns"):
+            self.plot(validation=False)
+
+    def test_train_only_plot_still_requires_a_training_observation(self):
+        """This test aims to verify that plot_training_losses rejects an absent training series in training-only mode.
+
+        Test ID: LC02d
+        Given: A CSV contains the required epoch and train_loss columns but no recorded loss.
+        When: Plot with validation=False.
+        Expect: ValueError requires at least one train_loss observation.
+        Why: An empty warmup log must not be presented as a completed training curve.
+        """
+        self.write("epoch,train_loss\n0,\n")
+        with self.assertRaisesRegex(ValueError, "at least one train_loss observation"):
+            self.plot(validation=False)
+
+    def test_train_only_plot_rejects_duplicate_columns(self):
+        """This test aims to verify that plot_training_losses retains unique-column validation in training-only mode.
+
+        Test ID: LC02e
+        Given: A CSV repeats train_loss in its header with conflicting values.
+        When: Plot with validation=False.
+        Expect: ValueError requires unique column names.
+        Why: Dropping validation must not permit the CSV parser to discard a conflicting training value.
+        """
+        self.write("epoch,train_loss,train_loss\n0,1,2\n")
+        with self.assertRaisesRegex(ValueError, "column names must be unique"):
+            self.plot(validation=False)
+
+    def test_train_only_plot_rejects_duplicate_epoch_observations(self):
+        """This test aims to verify that plot_training_losses rejects repeated training observations in training-only mode.
+
+        Test ID: LC02f
+        Given: A CSV records training losses one and two at the same epoch zero.
+        When: Plot with validation=False.
+        Expect: ValueError identifies duplicate train_loss at epoch zero.
+        Why: A plotting helper must not invent an averaging or selection policy for repeated warmup rows.
+        """
+        self.write("epoch,train_loss\n0,1\n0,2\n")
+        with self.assertRaisesRegex(ValueError, "duplicate train_loss observation at epoch 0"):
+            self.plot(validation=False)
 
 
 if __name__ == "__main__":

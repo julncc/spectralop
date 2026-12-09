@@ -1,12 +1,13 @@
-"""Prepare saved scientific folds and load their trajectory-pair datasets.
+"""Prepare saved scientific folds and load their configured sequence datasets.
 
-Saved roles are selected before slicing. Each train/validation trajectory yields
-all next-frame pairs for the configured history, without normalization. The
-pairing module snapshots each selected trajectory once and copies windows only
-when accessed. Test fields supply no fitting pairs.
-Lightning's distributed sampler may repeat pairs to give every rank the same
+Saved roles are selected before slicing. Joint training chooses all next-frame
+windows or one initial-history rollout per trajectory, without normalization.
+Validation independently chooses next-frame windows or one initial-history
+rollout per trajectory. The pairing module snapshots each selected trajectory
+once and copies windows only when accessed. Test fields supply no fitting pairs.
+Lightning's distributed sampler may repeat samples to give every rank the same
 sample count. Validation loss includes these repetitions; it is not necessarily
-the mean over unique validation pairs. Padding never changes saved fold roles.
+the mean over unique validation samples. Padding never changes saved fold roles.
 
 Each fresh experiment owns a complete Datum preparation at its root. An existing
 source is verified and copied independently; a missing source is generated
@@ -29,7 +30,7 @@ from datum.config import GeneratedSourceConfig
 from datum.preparation import load_prepared, prepare_generated
 from ..utils import read_json, write_json
 from .configuration import saved_experiment_config, split_config
-from .trajectory_pairs import trajectory_pairs
+from .trajectory_pairs import _check_description, trajectory_pairs, trajectory_rollout
 
 __all__ = ["TrajectoryData"]
 
@@ -131,7 +132,60 @@ def _sample_manifest(datasets):
     }
 
 
-def _data_summary(root, preparation, fold, data, description, datasets):
+def _sampling_policy(training, role):
+    """Select a role's forecast policy independently of other roles."""
+    if role == "train":
+        mode, horizon = training["mode"], training["horizon"]
+    else:
+        mode, horizon = training["validation_mode"], training["validation_horizon"]
+    return mode, horizon if mode == "rollout" else 1
+
+
+def _selected_datasets(records, fold, data, training, roles):
+    """Slice each selected saved role with its declared window or rollout policy."""
+    if training["mode"] == training["validation_mode"] == "one_step":
+        return trajectory_pairs(
+            records, fold, field=data["field"], history=data["history"], roles=roles,
+        )
+    datasets, description = {}, None
+    for role in roles:
+        options = dict(field=data["field"], history=data["history"], roles=(role,))
+        mode, horizon = _sampling_policy(training, role)
+        if mode == "rollout":
+            selected, current = trajectory_rollout(
+                records, fold, horizon=horizon, **options,
+            )
+            current = {key: value for key, value in current.items()
+                       if key not in ("horizon", "target_shape")}
+        else:
+            selected, current = trajectory_pairs(records, fold, **options)
+        if description is not None:
+            _check_description(current, description, f"{role} role")
+        description = current
+        datasets.update(selected)
+    return datasets, description
+
+
+def _sampling_summary(data, training, description, datasets):
+    """Name each role's sampling unit, temporal extent and unbatched tensor axes."""
+    sampling = {}
+    for role in datasets:
+        mode, horizon = _sampling_policy(training, role)
+        rollout = mode == "rollout"
+        sampling[role] = {
+            "mode": mode,
+            "sample_unit": "trajectory" if rollout else "window",
+            "origins": "initial_history" if rollout else "all_consecutive_windows",
+            "history": data["history"], "horizon": horizon,
+            "input_shape": description["input_shape"],
+            "target_shape": [horizon, *description["shape"]] if rollout else description["shape"],
+            "input_axes": ["channel", "x", "y"],
+            "target_axes": ["time", "channel", "x", "y"] if rollout else ["channel", "x", "y"],
+        }
+    return sampling
+
+
+def _data_summary(root, preparation, fold, data, training, description, datasets):
     """Describe the preparation identity, selected tensors and authoritative roles."""
     return {
         "preparation": preparation,
@@ -143,8 +197,9 @@ def _data_summary(root, preparation, fold, data, description, datasets):
             "input_order": "time_then_channel",
         },
         "sample_counts": {role: len(dataset) for role, dataset in datasets.items()},
+        "sampling": _sampling_summary(data, training, description, datasets),
         "samples": _sample_manifest(datasets),
-        "tensor_axes": ["batch", "channel", "x", "y"],
+        "input_tensor_axes": ["batch", "channel", "x", "y"],
         "field_description": description,
         "memberships": _fold_memberships(fold),
     }
@@ -157,36 +212,50 @@ class TrajectoryData(pl.LightningDataModule):
     must be new; every node must see the same experiment path.
     ``prepare_data`` runs on global rank zero, and ``setup`` materializes arrays
     separately on each rank after Lightning's preparation barrier.
+    The same instance prepares files once across transport and joint stages;
+    a new instance still refuses an existing run. ``roles`` selects the saved
+    memberships to slice, defaulting to train and validation. Pretraining uses
+    train alone with ``training_mode="one_step"``. Otherwise training_mode
+    follows the configured joint mode. Validation uses its independent configured
+    policy, with the initial history as its fixed origin for recursive forecasts.
+    Loading still verifies the complete scientific preparation.
     """
 
     def __init__(self, config):
         super().__init__()
         self.config = config
         self.prepare_data_per_node = False
+        self.roles = ("train", "val")
+        self.training_mode = config["training"]["mode"]
+        self._prepared = False
 
     def prepare_data(self):
         """Own the scientific preparation and save original/portable settings."""
+        if self._prepared:
+            return
         output = Path(self.config["output_dir"])
         if output.exists() or output.is_symlink():
             raise FileExistsError(f"output directory already exists: {output}")
         _prepare_source(self.config["data"], output)
         write_json(output / "request.json", self.config)
         write_json(output / "config.json", saved_experiment_config(self.config))
+        self._prepared = True
 
     def setup(self, stage):
-        """Verify saved roles before constructing this rank's training pairs."""
+        """Verify saved roles before constructing this rank's configured samples."""
         data = self.config["data"]
         root = Path(self.config["output_dir"])
         records, plan = load_prepared(root)
         preparation = read_json(root / "preparation.json")
         _check_generation_request(preparation, data["generate"])
         fold = _select_fold(plan, data["fold"])
-        self.datasets, description = trajectory_pairs(
-            records, fold, field=data["field"], history=data["history"],
+        training = {**self.config["training"], "mode": self.training_mode}
+        self.datasets, description = _selected_datasets(
+            records, fold, data, training, self.roles,
         )
         _check_model_dimensions(self.config["model"]["parameters"], description)
         self.summary = _data_summary(
-            root, preparation, fold, data, description, self.datasets,
+            root, preparation, fold, data, training, description, self.datasets,
         )
 
     def _loader(self, role):

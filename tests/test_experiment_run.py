@@ -253,7 +253,7 @@ class ExperimentRunTests(unittest.TestCase):
             "history": 1, "stride": 1, "target_offset": 1,
             "input_order": "time_then_channel",
         })
-        self.assertEqual(data["tensor_axes"], ["batch", "channel", "x", "y"])
+        self.assertEqual(data["input_tensor_axes"], ["batch", "channel", "x", "y"])
         self.assertEqual(data["field_description"]["shape"], [1, 8, 8])
 
     def test_existing_preparation_reuses_bytes_without_generation(self):

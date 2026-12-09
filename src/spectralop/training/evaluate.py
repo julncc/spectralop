@@ -2,7 +2,10 @@
 
 Run with a benchmark JSON, campaign directory, case directory or finished fit
 directory. Each case publishes held-out metrics and field/error PNGs and GIFs.
-The comparison uses the lowest saved validation loss per model family.
+The comparison uses the lowest saved validation loss per model family, requiring
+the same validation protocol and objective within that family. Test forecasts
+use a fixed first forecast frame and horizon, defaulting to frame 10 and 30
+predicted frames. Neither setting depends on the discovered fits.
 """
 
 import argparse
@@ -29,7 +32,8 @@ from .trajectory_pairs import _check_description, _field_description, _time_step
 
 
 _METRICS = ("l2", "relative_l2", "mae", "ssim")
-_COLUMNS = ("run", "model", "fold", "history", "record_id", "group_id", "step", "frame", "time", *_METRICS)
+_COLUMNS = ("run", "model", "fold", "history", "record_id", "group_id", "first_forecast_frame",
+            "forecast_horizon", "step", "frame", "time", *_METRICS)
 
 
 @dataclass
@@ -42,8 +46,23 @@ class _Fit:
     field: str
     description: dict
     checkpoint: Path
-    loss_name: str
+    validation_criterion: dict
     validation_loss: float
+
+
+def _validation_criterion(training, history):
+    """Describe the saved score used to select checkpoints and rank fits."""
+    mode = training["validation_mode"]
+    return {
+        "metric": "val_loss",
+        "mode": mode,
+        "horizon": training["validation_horizon"],
+        "first_forecast_frame": history if mode == "rollout" else None,
+        "loss": training["loss"],
+        "alignment_weight": training["alignment_weight"],
+        "velocity_weight": training["velocity_weight"],
+        "temporal_reduction": "mean",
+    }
 
 
 def _case_paths(root):
@@ -84,7 +103,22 @@ def _read_fit(path, case, plan, checksum):
     if model.get("unet"):
         family = f"{model['unet']['variant']}-{family}"
     return _Fit(path, family, model, fold.index, data["history"], data["field"],
-                saved["data"]["field_description"], checkpoint, config["training"]["loss"], loss)
+                saved["data"]["field_description"], checkpoint,
+                _validation_criterion(config["training"], data["history"]), loss)
+
+
+def _select_winners(fits, case):
+    """Rank validation scores only when each family's criterion agrees."""
+    winners = {}
+    for fit in sorted(fits, key=lambda item: (item.validation_loss, item.path.name)):
+        winner = winners.setdefault(fit.family, fit)
+        if fit.validation_criterion != winner.validation_criterion:
+            raise ValueError(
+                f"{case}: validation criteria for {fit.family} differ between "
+                f"{winner.path.name} and {fit.path.name}; mode, origin, horizon, loss "
+                "and transport coefficients must match"
+            )
+    return winners
 
 
 def _load_model(fit, device):
@@ -113,27 +147,39 @@ def _comparison_reference(winners, folds, catalog, source):
                     "group_id": record.group_id}
 
 
-def _forecast(fit, model, record, start, horizon, writer, *, device, keep):
-    """Write every forecast metric and retain fields only for illustrated trajectories."""
-    field = _trajectory_field(record, fit.field, start)
+def _checked_forecast_field(fit, record, start, horizon):
+    """Require the requested history and future interval in a compatible field."""
+    if start < fit.history:
+        raise ValueError(
+            f"{fit.path}: first_forecast_frame {start} must be at least history {fit.history}"
+        )
+    field = _trajectory_field(record, fit.field, fit.history)
+    if start + horizon > len(field.values):
+        raise ValueError(
+            f"{record.record_id}: first_forecast_frame {start} plus horizon {horizon} "
+            f"exceeds {len(field.values)} trajectory frames"
+        )
     description = _field_description(field, fit.history, _time_step(field, record.record_id))
     _check_description(description, fit.description, record.record_id)
+    return field
+
+
+def _forecast(fit, model, record, start, horizon, writer, *, device, keep):
+    """Write every forecast metric and retain fields only for illustrated trajectories."""
+    field = _checked_forecast_field(fit, record, start, horizon)
     values = field.values
-    count = len(values) - start if horizon is None else horizon
-    if start + count > len(values):
-        raise ValueError(f"{record.record_id}: horizon {count} exceeds {len(values) - start} forecast frames")
-    reference = values[start:start + count]
+    reference = values[start:start + horizon]
     # One physical intensity range per channel, shared by every frame/model on this record.
     ranges = np.max(values, axis=(0, 2, 3)).astype(np.float64) - np.min(values, axis=(0, 2, 3))
     predictions = np.empty(reference.shape, dtype=np.float32) if keep else None
     metrics = []
-    frames = autoregressive_rollout(model, values[start - fit.history:start], count, device=device)
+    frames = autoregressive_rollout(model, values[start - fit.history:start], horizon, device=device)
     try:
         for step, prediction in enumerate(frames, start=1):
             index = start + step - 1
             scores = frame_metrics(prediction, reference[step - 1], data_ranges=ranges)
             writer.writerow((fit.path.name, fit.family, fit.fold, fit.history, record.record_id,
-                             record.group_id, step, index, float(field.times[index]),
+                             record.group_id, start, horizon, step, index, float(field.times[index]),
                              *(scores[key] for key in _METRICS)))
             metrics.append([scores[key] for key in _METRICS])
             if keep:
@@ -184,7 +230,9 @@ def _evaluate_fit(directory, fit, test, catalog, start, horizon, steps, fps, dev
                          f"{record.source_id.replace('_', ' ')} · fold {fit.fold} · held-out trajectory {number}", fps)
     result = {"run": fit.path.name, "model": fit.family, "history": fit.history, "fold": fit.fold,
               "best_validation_loss": fit.validation_loss, "test_records": len(test),
+              "first_forecast_frame": start, "forecast_horizon": horizon,
               "forecast_frames": len(metrics), "illustrated_record": exemplar}
+    result.update({f"validation_{name}": value for name, value in fit.validation_criterion.items()})
     for key, values in zip(_METRICS, zip(*metrics)):
         valid = [value for value in values if value is not None]
         result[key] = math.fsum(valid) / len(valid) if valid else None
@@ -193,7 +241,7 @@ def _evaluate_fit(directory, fit, test, catalog, start, horizon, steps, fps, dev
     return result
 
 
-def _evaluate_case(case, paths, destination, device, horizon, steps, fps):
+def _evaluate_case(case, paths, destination, device, start, horizon, steps, fps):
     completed = [path for path in paths if (path / "result.json").is_file()]
     if not completed:
         return False
@@ -212,14 +260,14 @@ def _evaluate_case(case, paths, destination, device, horizon, steps, fps):
         raise ValueError(f"{case}: comparison requires the same scientific field")
     catalog = {record.record_id: record for record in records}
     folds = plan.folds
-    start = max(fit.history for fit in fits)
-    winners = {}
-    for fit in sorted(fits, key=lambda item: (item.validation_loss, item.path.name)):
-        winner = winners.setdefault(fit.family, fit)
-        if fit.loss_name != winner.loss_name:
-            raise ValueError(f"{case}: validation losses for {fit.family} use different objectives")
+    winners = _select_winners(fits, case)
+    for fit in fits:
+        for ref in folds[fit.fold].test:
+            _checked_forecast_field(fit, catalog[ref.record_id], start, horizon)
     source = read_json(case / "preparation.json")["source"]
     comparison, identity = _comparison_reference(winners, folds, catalog, source)
+    for fit in winners.values():
+        _checked_forecast_field(fit, comparison, start, horizon)
     with TemporaryDirectory(dir=destination.parent, prefix=".rollout-") as staging:
         staged = Path(staging) / destination.name
         staged.mkdir()
@@ -247,7 +295,8 @@ def _evaluate_case(case, paths, destination, device, horizon, steps, fps):
                 predictions[f"{family.upper()}  H={fit.history}  fold {fit.fold}"] = values
                 selection[family] = {"run": fit.path.name, "fold": fit.fold, "history": fit.history,
                                      "checkpoint": str(fit.checkpoint.relative_to(fit.path)),
-                                     "best_validation_loss": fit.validation_loss}
+                                     "best_validation_loss": fit.validation_loss,
+                                     "validation_criterion": fit.validation_criterion}
         number = comparison.provenance.get("record_index", comparison.record_id)
         role = (f"held-out trajectory {number}" if identity["kind"] == "saved_test"
                 else f"independent trajectory {number} · seed {identity['generation_seed']}")
@@ -255,19 +304,26 @@ def _evaluate_case(case, paths, destination, device, horizon, steps, fps):
                  f"{source['source_id'].replace('_', ' ')} · {role}", fps)
         write_json(general / "selection.json", {
             "criterion": "minimum best_validation_loss per model family, ties by run directory name",
-            "first_forecast_frame": start, "reference": identity, "models": selection,
+            "first_forecast_frame": start, "forecast_horizon": horizon,
+            "reference": identity, "models": selection,
             "unfinished_runs": sorted(path.name for path in set(paths) - {fit.path for fit in fits}),
         })
         staged.rename(destination)
     return True
 
 
-def evaluate(root, *, output=None, device="auto", horizon=None, steps=None, fps=8, cases=None, case_index=None):
+def evaluate(root, *, output=None, device="auto", first_forecast_frame=10, horizon=30,
+             steps=None, fps=8, cases=None, case_index=None):
     """Publish one evaluation directory per case and return its path list.
 
-    Step 1 forecasts the first frame after the common observed prefix. Each
-    model gets its configured history ending at that same origin. Test scores
-    cover every record and every forecast frame through the requested horizon.
+    Step 1 predicts first_forecast_frame, a zero-based index (default 10).
+    Each model receives its configured number of history frames immediately
+    before that index. All models predict horizon consecutive frames (default
+    30), independently of which fits have completed. Reject insufficient history
+    or future frames before loading any model. Different validation criteria
+    within a family cannot be ranked. Summary and selection files record the
+    forecast origin, horizon and checkpoint-selection criterion; per-frame
+    metrics retain the saved physical observation times.
     The default inference device is the first visible CUDA GPU when available,
     otherwise CPU. An explicit PyTorch device overrides automatic selection.
     With a benchmark JSON, case_index selects the same zero-based case as training.
@@ -285,8 +341,8 @@ def evaluate(root, *, output=None, device="auto", horizon=None, steps=None, fps=
         raise ValueError("case_index requires the benchmark JSON containing the ordered cases list")
     if not root.is_dir():
         raise FileNotFoundError(f"missing benchmark or experiment directory: {root}")
-    if horizon is not None:
-        _check_integer(horizon, "horizon")
+    _check_integer(first_forecast_frame, "first_forecast_frame", minimum=0)
+    _check_integer(horizon, "horizon")
     _check_integer(fps, "fps")
     if fps > 100:
         raise ValueError("fps must be between 1 and 100")
@@ -296,7 +352,7 @@ def evaluate(root, *, output=None, device="auto", horizon=None, steps=None, fps=
             _check_integer(step, "steps")
         if not steps or steps != sorted(set(steps)):
             raise ValueError("steps must be a nonempty list of increasing, distinct forecast leads")
-        if horizon is not None and steps[-1] > horizon:
+        if steps[-1] > horizon:
             raise ValueError("snapshot steps must fit the requested horizon")
     search_root = root / case_name if case_name is not None else root
     if case_name is not None and not (search_root / "preparation.json").is_file():
@@ -316,7 +372,7 @@ def evaluate(root, *, output=None, device="auto", horizon=None, steps=None, fps=
     published = []
     for case, paths in available.items():
         destination = output / case.name
-        if _evaluate_case(case, paths, destination, inference_device, horizon, steps, fps):
+        if _evaluate_case(case, paths, destination, inference_device, first_forecast_frame, horizon, steps, fps):
             published.append(destination)
     if not published:
         raise ValueError(f"no completed Spectralop fits found under {search_root}")
@@ -332,11 +388,14 @@ def main():
     selection.add_argument("--case-index", type=int, help="zero-based case index in the input benchmark JSON")
     parser.add_argument("--device", default="auto",
                         help="inference device (default: auto selects cuda:0 when available, otherwise cpu)")
-    parser.add_argument("--horizon", type=int, help="forecast steps (default: to end of trajectory)")
+    parser.add_argument("--first-forecast-frame", type=int, default=10,
+                        help="zero-based index of the first predicted frame (default: 10)")
+    parser.add_argument("--horizon", type=int, default=30, help="number of predicted frames (default: 30)")
     parser.add_argument("--steps", type=int, nargs="+", help="one-based forecast leads to show in the PNG")
     parser.add_argument("--fps", type=int, default=8, help="GIF frames per second")
     args = parser.parse_args()
-    for path in evaluate(args.root, output=args.output, device=args.device, horizon=args.horizon,
+    for path in evaluate(args.root, output=args.output, device=args.device,
+                         first_forecast_frame=args.first_forecast_frame, horizon=args.horizon,
                          steps=args.steps, fps=args.fps, cases=args.case, case_index=args.case_index):
         print(path)
 

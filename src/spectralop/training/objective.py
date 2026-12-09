@@ -22,20 +22,43 @@ def _check_finite(value, name):
         raise ValueError(f"{name} must contain only finite values")
 
 
-class Objective(nn.Module):
-    """Average squared or absolute errors over every BCHW element equally.
+def _relative_l2(prediction, targets):
+    """Average per-example norm ratios, rejecting undefined zero targets."""
+    prediction = prediction.flatten(1).to(torch.float64)
+    targets = targets.flatten(1).to(torch.float64)
+    target_norm = torch.linalg.vector_norm(targets, dim=1)
+    if (target_norm == 0).any():
+        raise ValueError("relative_l2 requires a nonzero target norm for every example")
+    error_norm = torch.linalg.vector_norm(prediction - targets, dim=1)
+    return (error_norm / target_norm).mean().to(torch.float32)
 
-    ``loss="mse"`` computes mean squared error; ``loss="mae"`` computes mean
-    absolute error. Predictions and targets must be finite float32 tensors with
-    exactly equal nonempty BCHW shapes and devices. No broadcasting, conversion,
-    normalization or channel insertion is inferred. A finite input can still
-    overflow its loss; reject a nonfinite reduction before returning it.
+
+class Objective(nn.Module):
+    """Compute a scalar supervised loss for equal-shaped BCHW fields.
+
+    ``loss="mse"`` averages squared errors over every element; ``loss="mae"``
+    averages absolute errors. ``loss="relative_l2"`` computes
+    mean_b(||prediction[b] - targets[b]||_2 / ||targets[b]||_2), taking each
+    unsquared norm jointly over channels, height and width. Examples have equal
+    weight; this is not a single ratio of norms over the entire batch.
+
+    Relative L2 requires a nonzero target norm for every example, even for an
+    exact zero prediction. There is no epsilon, denominator floor or skipped
+    example. Subtraction and norms use float64 to avoid intermediate overflow
+    or underflow for finite float32 fields; the scalar result is float32.
+    At exact agreement with a nonzero target, autograd uses a zero subgradient.
+
+    Predictions and targets must be finite float32 tensors with exactly equal
+    nonempty BCHW shapes and devices. No broadcasting, input conversion, data
+    normalization or channel insertion is inferred. Reject a loss not finite
+    in float32. This does not guarantee representable float32 gradients for
+    extremely small target norms or for arbitrary upstream models.
     """
 
     def __init__(self, loss="mse"):
         super().__init__()
-        if not isinstance(loss, str) or loss not in ("mse", "mae"):
-            raise ValueError("loss must be 'mse' or 'mae'")
+        if not isinstance(loss, str) or loss not in ("mse", "mae", "relative_l2"):
+            raise ValueError("loss must be 'mse', 'mae' or 'relative_l2'")
         self.loss = loss
 
     def forward(self, prediction, targets):
@@ -49,8 +72,11 @@ class Objective(nn.Module):
             raise ValueError("prediction and targets must be on the same device")
         _check_finite(prediction, "prediction")
         _check_finite(targets, "targets")
-        loss_function = F.mse_loss if self.loss == "mse" else F.l1_loss
-        loss = loss_function(prediction, targets)
+        if self.loss == "relative_l2":
+            loss = _relative_l2(prediction, targets)
+        else:
+            loss_function = F.mse_loss if self.loss == "mse" else F.l1_loss
+            loss = loss_function(prediction, targets)
         if not torch.isfinite(loss):
             raise ValueError("loss must be finite in float32")
         return loss

@@ -5,7 +5,7 @@
   "data": {
     "fold": 0,
     "field": "state",
-    "history": 1,
+    "history": 10,
     "generate": {
       "source": {
         "source_id": "diffusion-demo",
@@ -15,7 +15,7 @@
         "generation_seed": 31,
         "parameters": {
           "N": 16,
-          "T": 3,
+          "T": 12,
           "dt": 0.1,
           "ic_max_mode": 3,
           "diffusion_trace": 0.02
@@ -32,7 +32,7 @@
   "model": {
     "name": "fno",
     "parameters": {
-      "in_channels": 1,
+      "in_channels": 10,
       "out_channels": 1,
       "hidden_channels": 4,
       "n_modes": [

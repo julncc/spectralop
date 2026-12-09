@@ -99,11 +99,11 @@ def native_correction():
         n_modes=(6, 7),
         n_layers=2,
         conv_module=SpectralConv,
-        lifting_channel_ratio=2,
+        lifting_channel_ratio=0,
         projection_channel_ratio=2,
         positional_embedding=None,
         non_linearity=F.gelu,
-        norm="instance_norm",
+        norm=None,
         complex_data=False,
         use_channel_mlp=True,
         channel_mlp_dropout=0.0,
@@ -212,7 +212,7 @@ class FourierAblationTests(LFNOTests):
         """This test aims to verify that LFNO computes the declared native Fourier correction beyond zero initialization.
 
         Test ID: A01d
-        Given: Nonzero transport and correction projections and an independently constructed native FNO with the declared lifting, blocks, skips and projection.
+        Given: Nonzero transport and correction projections and an independently constructed native FNO with one biased affine lift and the declared blocks, skips and projection.
         When: Copy the correction parameters into that native model and evaluate both on the warped fields plus explicit periodic coordinates.
         Expect: The correction tensors are nonzero and exactly equal.
         Why: Zero outputs cannot expose missing architecture options; this comparison verifies the complete active correction computation.
@@ -223,7 +223,7 @@ class FourierAblationTests(LFNOTests):
         state = {
             name: value
             for name, value in model.core.state_dict().items()
-            if name != "_metadata"
+            if isinstance(value, torch.Tensor)
         }
         nn.Module.load_state_dict(expected, state)
         _, auxiliary = model(values(), return_aux=True)

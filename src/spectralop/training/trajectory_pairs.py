@@ -1,13 +1,18 @@
-"""Slice whole-trajectory fold roles into supervised next-frame samples.
+"""Slice saved trajectory roles into next-frame pairs or rollout sequences.
 
-An input history of H frames produces T-H samples from a T-frame trajectory.
+trajectory_pairs uses H history frames to produce T-H samples from T frames.
 Sample s reads frames s through s+H-1 and predicts frame s+H. Inputs pack time
 into channels in oldest-first order; within each time, channel order is retained.
 Every input has shape (H*C, X, Y) and every target has shape (C, X, Y).
+Alternatively, trajectory_rollout returns one sample per record: frames [0:H]
+as the packed input and frames [H:H+R] as targets of shape (R, C, X, Y), where
+R is the explicit horizon. It never pads, stitches records or selects a later
+start. Longer trajectories contribute only that prefix.
 
 Saved record and scientific-group membership is checked before reading fields.
-Windows never cross record boundaries. Training and validation are selected by
-default; test fields are read only when that role is explicitly requested.
+Windows never cross record boundaries. trajectory_pairs selects train and val
+by default; trajectory_rollout selects train alone. Only explicitly selected
+roles have their fields read. All saved role identities are checked either way.
 All selected fields must share channels, units, spatial coordinates and a uniform
 positive time step. Time-step comparisons use relative tolerance 1e-10 and zero
 absolute tolerance to allow float64 coordinate-rounding error without accepting
@@ -30,7 +35,7 @@ from torch.utils.data import Dataset
 from datum import FoldMembership, RecordRef
 from ..utils import _check_integer
 
-__all__ = ["trajectory_pairs"]
+__all__ = ["trajectory_pairs", "trajectory_rollout"]
 
 
 @dataclass(frozen=True)
@@ -77,6 +82,39 @@ class _TrajectoryPairs(Dataset):
             "target_frame": stop,
             "input_times": trajectory.times[start:stop].tolist(),
             "target_time": float(trajectory.times[stop]),
+        }
+
+
+class _TrajectoryRollout(Dataset):
+    """Read one initial history and its consecutive future from each record."""
+
+    def __init__(self, trajectories, history, horizon, role):
+        self.role = role
+        self.history = history
+        self.horizon = horizon
+        self._trajectories = tuple(trajectories)
+
+    def __len__(self):
+        return len(self._trajectories)
+
+    def __getitem__(self, index):
+        values = self._trajectories[index].values
+        stop = self.history + self.horizon
+        inputs = values[:self.history].copy().reshape(-1, *values.shape[2:])
+        targets = values[self.history:stop].copy()
+        return torch.from_numpy(inputs), torch.from_numpy(targets)
+
+    def sample_info(self, index):
+        """Identify every input and target observation without reading values."""
+        trajectory = self._trajectories[index]
+        stop = self.history + self.horizon
+        return {
+            "record_id": trajectory.record_id,
+            "group_id": trajectory.group_id,
+            "input_frames": list(range(self.history)),
+            "target_frames": list(range(self.history, stop)),
+            "input_times": trajectory.times[:self.history].tolist(),
+            "target_times": trajectory.times[self.history:stop].tolist(),
         }
 
 
@@ -191,12 +229,20 @@ def _snapshot(record, field):
     return _Trajectory(record.record_id, record.group_id, values, field.times.copy())
 
 
-def _role_dataset(references, catalog, field_name, history, role, description):
+def _role_trajectories(
+    references, catalog, field_name, history, description, *, horizon=1,
+):
     """Snapshot one saved role in record order and compare its field descriptions."""
     trajectories = []
     for reference in references:
         record = catalog[reference.record_id]
         field = _trajectory_field(record, field_name, history)
+        if len(field.values) < history + horizon:
+            raise ValueError(
+                f"record {record.record_id!r} needs at least {history + horizon} "
+                f"frames for history={history} and horizon={horizon}; "
+                f"got {len(field.values)}"
+            )
         step = _time_step(field, reference.record_id)
         current = _field_description(field, history, step)
         if description is None:
@@ -204,17 +250,11 @@ def _role_dataset(references, catalog, field_name, history, role, description):
         else:
             _check_description(current, description, reference.record_id)
         trajectories.append(_snapshot(record, field))
-    return _TrajectoryPairs(trajectories, history, role), description
+    return trajectories, description
 
 
-def trajectory_pairs(records, fold, *, field, history=1, roles=("train", "val")):
-    """Return role datasets and shared metadata for every consecutive next frame.
-
-    ``history`` is the number of input frames, so [u_(t-h), ..., u_t] uses h+1.
-    Dataset order follows saved record order, then increasing input start index.
-    Each dataset exposes its ``role`` and ``sample_info(index)`` for lineage.
-    Test selection must be requested explicitly, for example roles=("test",).
-    """
+def _checked_selection(records, fold, field, history, roles):
+    """Validate sample selection and every saved identity before field access."""
     if type(history) is not int:
         raise TypeError("history must be an integer")
     _check_integer(history, "history")
@@ -223,9 +263,63 @@ def trajectory_pairs(records, fold, *, field, history=1, roles=("train", "val"))
     roles = _requested_roles(roles)
     catalog = _record_catalog(records)
     fold = _checked_fold(fold, catalog)
+    return catalog, fold, roles
+
+
+def trajectory_pairs(records, fold, *, field, history=10, roles=("train", "val")):
+    """Return role datasets and shared metadata for every consecutive next frame.
+
+    ``history`` defaults to ten input frames, so [u_(t-h), ..., u_t] uses h+1.
+    Dataset order follows saved record order, then increasing input start index.
+    Each dataset exposes its ``role`` and ``sample_info(index)`` for lineage.
+    Test selection must be requested explicitly, for example roles=("test",).
+    """
+    catalog, fold, roles = _checked_selection(records, fold, field, history, roles)
     datasets, description = {}, None
     for role in roles:
-        datasets[role], description = _role_dataset(
-            getattr(fold, role), catalog, field, history, role, description
+        trajectories, description = _role_trajectories(
+            getattr(fold, role), catalog, field, history, description
         )
+        datasets[role] = _TrajectoryPairs(trajectories, history, role)
+    return datasets, description
+
+
+def trajectory_rollout(records, fold, *, field, horizon, history=10, roles=("train",)):
+    """Return role datasets with one initial history and future per trajectory.
+
+    history and horizon are positive Python integers counting observed input
+    frames and consecutive target frames respectively. Each selected record
+    must have at least history+horizon frames. Inputs have shape (history*C,X,Y)
+    in oldest-time-first channel order; targets retain time as (horizon,C,X,Y).
+    A horizon of one retains that leading length-one target axis. Samples follow
+    saved record order and always start at frame zero; no other origins are used.
+
+    The default selects train alone. Request val or test explicitly to read
+    those fields. All saved roles must remain disjoint by record and group ID,
+    including unselected roles, and all references must match catalog identities.
+    Related records within one role remain separate samples. Undeclared related
+    records or duplicated content under unrelated identities cannot be detected.
+
+    Return (datasets, description). Each dataset exposes role, history, horizon
+    and sample_info(index) with record/group IDs and all input/target frame indices
+    and physical times. The description adds horizon and target_shape to the
+    shared field metadata. Returned tensors and metadata lists are owned copies.
+    This function only slices observations; it runs no model or simulation and
+    does not change the one-step training or validation loaders.
+    """
+    if type(horizon) is not int:
+        raise TypeError("horizon must be an integer")
+    _check_integer(horizon, "horizon")
+    catalog, fold, roles = _checked_selection(records, fold, field, history, roles)
+    datasets, description = {}, None
+    for role in roles:
+        trajectories, description = _role_trajectories(
+            getattr(fold, role), catalog, field, history, description, horizon=horizon,
+        )
+        datasets[role] = _TrajectoryRollout(trajectories, history, horizon, role)
+    description = {
+        **description,
+        "horizon": horizon,
+        "target_shape": [horizon, *description["shape"]],
+    }
     return datasets, description

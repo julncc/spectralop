@@ -119,7 +119,7 @@ def _data_settings(values, base, output_dir):
     """Resolve an optional import source and the saved fold/pairing selection."""
     data = _settings(
         values, ("fold", "field"),
-        {"path": output_dir, "history": 1, "generate": None}, "data",
+        {"path": output_dir, "history": 10, "generate": None}, "data",
     )
     data["path"] = _path(data["path"], base, "data.path")
     _check_integer(data["fold"], "data.fold", minimum=0)
@@ -141,14 +141,66 @@ def _model_settings(values):
     return model
 
 
-def _training_settings(values):
-    """Resolve the supervised loss and optimizer configuration."""
+def _check_forecast_settings(training, mode_key, horizon_key):
+    """Require a named sampling policy and a horizon only for recursive forecasts."""
+    mode = training[mode_key]
+    horizon = training[horizon_key]
+    if mode not in ("one_step", "rollout"):
+        raise ValueError(f"training.{mode_key} must be one_step or rollout")
+    if mode == "rollout":
+        if type(horizon) is not int:
+            raise TypeError(f"training.{horizon_key} must be an integer for rollout")
+        _check_integer(horizon, f"training.{horizon_key}")
+    elif horizon is not None:
+        raise ValueError(f"training.{horizon_key} requires training.{mode_key}='rollout'")
+
+
+def _training_settings(values, model):
+    """Resolve optimizer, task loss and model-specific transport coefficients.
+
+    LSNO/LFNO default to alignment_weight=0.2 and velocity_weight=0.001,
+    including U/IU enhancements. Other models default to zero and reject
+    positive transport weights. Explicit zero disables the corresponding term.
+    Alignment requires an explicit output-to-input residual channel mapping;
+    this configuration resolver never infers it from channel counts or history.
+    Rollout requires a positive explicit horizon and uses activation
+    checkpointing by default. One-step mode has no horizon. These settings
+    affect joint training. Validation independently chooses one_step or rollout
+    through validation_mode and validation_horizon; it defaults to one_step.
+    Transport pretraining always uses training-only one-step windows.
+    """
+    lagrangian = model["name"] in ("lsno", "lfno")
     training = _settings(
-        values, (), {"loss": "mse", "optimizer": {}}, "training",
+        values, (),
+        {
+            "loss": "mse", "optimizer": {},
+            "mode": "one_step", "horizon": None, "checkpoint_steps": True,
+            "validation_mode": "one_step", "validation_horizon": None,
+            "alignment_weight": 0.2 if lagrangian else 0.0,
+            "velocity_weight": 0.001 if lagrangian else 0.0,
+        },
+        "training",
     )
-    if training["loss"] not in ("mse", "mae"):
-        raise ValueError("training.loss must be mse or mae")
+    if training["loss"] not in ("mse", "mae", "relative_l2"):
+        raise ValueError("training.loss must be mse, mae or relative_l2")
+    _check_forecast_settings(training, "mode", "horizon")
+    _check_forecast_settings(training, "validation_mode", "validation_horizon")
+    if not isinstance(training["checkpoint_steps"], bool):
+        raise TypeError("training.checkpoint_steps must be a boolean")
     training["optimizer"] = optimizer_config(training["optimizer"])
+    for name in ("alignment_weight", "velocity_weight"):
+        training[name] = _finite_number(
+            training[name], f"training.{name}", positive=False,
+        )
+        if training[name] > 0 and not lagrangian:
+            raise ValueError(f"training.{name} requires model.name lsno or lfno")
+    if (
+        training["alignment_weight"] > 0
+        and model["parameters"]["residual_channels"] is None
+    ):
+        raise ValueError(
+            "training.alignment_weight requires model.parameters.residual_channels"
+        )
     return training
 
 
@@ -158,6 +210,48 @@ def _loader_settings(values):
     _check_integer(loader["batch_size"], "loader.batch_size")
     _check_integer(loader["num_workers"], "loader.num_workers", minimum=0)
     return loader
+
+
+def _check_rollout_length(data, training):
+    """Reject an impossible forecast before generating a declared frame count."""
+    if data["generate"] is None:
+        return
+    frames = data["generate"]["source"]["parameters"].get("T")
+    for mode_key, horizon_key in (("mode", "horizon"), ("validation_mode", "validation_horizon")):
+        if training[mode_key] != "rollout":
+            continue
+        required = data["history"] + training[horizon_key]
+        if type(frames) is int and frames < required:
+            raise ValueError(
+                f"data.generate.source.parameters.T must be at least {required} "
+                f"frames for the requested history and rollout horizon (training.{horizon_key})"
+            )
+
+
+def _pretraining_settings(values, model, trainer):
+    """Resolve additional transport-only epochs before joint optimization.
+
+    LSNO/LFNO default to one tenth of the joint epoch budget, rounded down
+    with a minimum of one. FNO/SNO default to zero. Explicit zero disables
+    the stage. Enabled pretraining requires an explicit residual channel
+    mapping for comparing a warped input field with the next-frame target.
+    The stage reuses the task loss, learning rate and velocity weight from
+    training; its Adam optimizer has no weight decay, scheduler or clipping.
+    """
+    lagrangian = model["name"] in ("lsno", "lfno")
+    epochs = max(1, trainer["max_epochs"] // 10) if lagrangian else 0
+    pretraining = _settings(values, (), {"epochs": epochs}, "pretraining")
+    if type(pretraining["epochs"]) is not int:
+        raise TypeError("pretraining.epochs must be an integer")
+    _check_integer(pretraining["epochs"], "pretraining.epochs", minimum=0)
+    if pretraining["epochs"] > 0:
+        if not lagrangian:
+            raise ValueError("pretraining.epochs requires model.name lsno or lfno")
+        if model["parameters"]["residual_channels"] is None:
+            raise ValueError(
+                "pretraining.epochs requires model.parameters.residual_channels"
+            )
+    return pretraining
 
 
 def _trainer_settings(values):
@@ -201,7 +295,7 @@ def _experiment_settings(values, base):
     """Validate experiment identity and resolve its output directory."""
     config = _settings(
         values, ("version", "seed", "output_dir", "data", "model", "trainer"),
-        {"training": {}, "loader": {}, "early_stopping": None}, "experiment",
+        {"training": {}, "pretraining": {}, "loader": {}, "early_stopping": None}, "experiment",
     )
     if type(config["version"]) is not int or config["version"] != 1:
         raise ValueError("experiment version must be integer 1")
@@ -244,6 +338,16 @@ def load_experiment_config(path):
     Model parameters receive their public builder defaults, and relative paths
     resolve against the JSON file. The result contains only JSON-compatible
     values. data.path is an optional import source; it defaults to output_dir.
+    Resolved training settings include transport weights: LSNO/LFNO default to
+    alignment 0.2 and velocity 0.001; FNO/SNO default to zero. Explicit settings
+    override each coefficient independently and are retained for saved replay.
+    The input history defaults to ten frames. LSNO/LFNO additionally default to
+    max(1, max_epochs // 10) transport-only pretraining epochs; FNO/SNO use zero.
+    Explicit pretraining.epochs=0 disables this additional stage.
+    training.mode defaults to one_step. Rollout requires an explicit positive
+    training.horizon; checkpoint_steps defaults to True. Validation independently
+    selects training.validation_mode, defaulting to one_step. Rollout validation
+    requires training.validation_horizon. Transport pretraining remains one-step.
     Generation, model construction and hardware discovery occur later.
     """
     path = Path(path).resolve()
@@ -251,8 +355,12 @@ def load_experiment_config(path):
     config["data"] = _data_settings(config["data"], path.parent, config["output_dir"])
     _check_source_location(config["output_dir"], config["data"]["path"])
     config["model"] = _model_settings(config["model"])
-    config["training"] = _training_settings(config["training"])
+    config["training"] = _training_settings(config["training"], config["model"])
+    _check_rollout_length(config["data"], config["training"])
     config["loader"] = _loader_settings(config["loader"])
     config["trainer"] = _trainer_settings(config["trainer"])
+    config["pretraining"] = _pretraining_settings(
+        config["pretraining"], config["model"], config["trainer"],
+    )
     config["early_stopping"] = _stopping_settings(config["early_stopping"])
     return json.loads(json.dumps(config, allow_nan=False))

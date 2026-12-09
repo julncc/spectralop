@@ -93,17 +93,8 @@ class _LagrangianOperator2d(nn.Module):
                 "Lagrangian checkpoint configuration and version must match"
             )
 
-    def forward(self, x, *, return_aux=False):
-        """Predict a BCHW field, optionally returning differentiable diagnostics.
-
-        return_aux=True returns (prediction, aux). aux has velocities (B,K,2,H,W),
-        displacement (B,2,H,W), grid (B,H,W,2), warped (B,Cin,H,W) and correction
-        (B,Cout,H,W). The absolute grid is unwrapped; periodicity is applied when
-        looking up values. These tensors retain their computation graph for
-        caller-defined losses; retaining them retains that graph's storage.
-        """
-        if not isinstance(return_aux, bool):
-            raise TypeError("return_aux must be a boolean")
+    def _transport(self, x):
+        """Validate the field and compute its shared differentiable transport."""
         _check_field(x, "x")
         if x.dtype != torch.float32:
             raise TypeError("x must have float32 dtype")
@@ -120,6 +111,45 @@ class _LagrangianOperator2d(nn.Module):
             displacement = compose_displacements(outer, displacement)
         grid = identity_grid(x) + displacement.permute(0, 2, 3, 1)
         warped = periodic_sample(x, grid, mode="bicubic")
+        return {
+            "velocities": velocities,
+            "displacement": displacement,
+            "grid": grid,
+            "warped": warped,
+        }
+
+    def transport(self, x):
+        """Return selected transported channels and diagnostics without the core.
+
+        Return (warped[:, residual_channels], aux), requiring an explicit
+        residual_channels mapping. The predictor uses every input channel,
+        including all supplied history frames; only the selected channels form
+        the returned prediction. aux contains velocities (B,K,2,H,W),
+        displacement (B,2,H,W), unwrapped grid (B,H,W,2) and warped (B,Cin,H,W).
+        All outputs retain their computation graphs. No correction parameters
+        or buffers are read or changed. This operation imposes no optimizer,
+        loss, parameter freezing or training schedule.
+        """
+        if self.residual_channels is None:
+            raise ValueError("transport requires explicit residual_channels")
+        auxiliary = self._transport(x)
+        prediction = auxiliary["warped"][:, self.residual_channels]
+        _require_finite(prediction, "prediction")
+        return prediction, auxiliary
+
+    def forward(self, x, *, return_aux=False):
+        """Predict a BCHW field, optionally returning differentiable diagnostics.
+
+        return_aux=True returns (prediction, aux). aux has velocities (B,K,2,H,W),
+        displacement (B,2,H,W), grid (B,H,W,2), warped (B,Cin,H,W) and correction
+        (B,Cout,H,W). The absolute grid is unwrapped; periodicity is applied when
+        looking up values. These tensors retain their computation graph for
+        caller-defined losses; retaining them retains that graph's storage.
+        """
+        if not isinstance(return_aux, bool):
+            raise TypeError("return_aux must be a boolean")
+        auxiliary = self._transport(x)
+        warped = auxiliary["warped"]
         coordinates = periodic_coordinates(x)
         correction = self.core(torch.cat((warped, coordinates), dim=1))
         prediction = correction
@@ -127,13 +157,8 @@ class _LagrangianOperator2d(nn.Module):
             prediction = warped[:, self.residual_channels] + correction
         _require_finite(prediction, "prediction")
         if return_aux:
-            return prediction, {
-                "velocities": velocities,
-                "displacement": displacement,
-                "grid": grid,
-                "warped": warped,
-                "correction": correction,
-            }
+            auxiliary["correction"] = correction
+            return prediction, auxiliary
         return prediction
 
 
@@ -251,7 +276,7 @@ def build_lsno(
     128 on both axes, otherwise (1,1,2,2,4,4,8). Empty shears gives one band.
     Both predictor and correction append four periodic sine/cosine channels,
     with native automatic grid embedding disabled. Native lifting, projection,
-    GELU, instance normalization, channel MLPs and skips surround spectral layers.
+    GELU, channel MLPs and skips surround spectral layers, without hidden normalization.
 
     predictor_* settings configure the native FNO stream predictor. Mode counts
     use the full-spectrum neuralop convention; the final rFFT axis retains
@@ -273,6 +298,9 @@ def build_lsno(
 
     Use model(x) for predictions or model(x, return_aux=True) for predictions
     and differentiable velocities, displacement, grid, warped and correction.
+    model.transport(x) returns only the selected transported channels and
+    transport diagnostics, bypassing the correction core entirely. It requires
+    explicit residual_channels and leaves training policy to the caller.
     Reconstruct the same settings before loading an ordinary state_dict;
     fixed configuration is checked, while learned scale is restored regardless
     of its constructor value. State uses tensors and plain extra configuration,
@@ -357,7 +385,10 @@ def build_lfno(
 
     model(x) returns predictions. With return_aux=True it returns (prediction,
     aux), where velocities, displacement, grid, warped and correction retain
-    their computation graphs. No losses or training schedule are computed.
+    their computation graphs. model.transport(x) returns selected transported
+    channels and transport diagnostics without evaluating the correction core;
+    it requires explicit residual_channels. No losses or training schedule are
+    computed.
     Construction uses the current PyTorch RNG without seeding; input tensors
     are not mutated. CPU float32 is verified; accelerator execution and mixed
     precision need separate checks.

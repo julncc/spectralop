@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "output_dir": "../runs/all-problems-kfold",
+  "output_dir": "../runs/all-problems-rollout",
   "seed": 17,
   "data": {
-    "n_records": 50,
+    "n_records": 64,
     "generation_seed": 31,
     "parameters": {
       "N": 256,
@@ -13,30 +13,53 @@
       "dtype": "float32"
     },
     "split": {
-      "policy": "group_kfold",
-      "n_splits": 5,
+      "policy": "repeated_holdout",
+      "n_repeats": 1,
+      "n_val_groups": 16,
+      "n_test_groups": 16,
+      "test_policy": "fixed",
       "seed": 43
     },
     "workers": 4
   },
-  "histories": [1, 5],
+  "histories": [
+    10
+  ],
+  "pretraining": {},
   "models": {
     "fno": {
       "hidden_channels": 16,
       "n_layers": 4,
-      "n_modes": [32, 32]
+      "n_modes": [
+        32,
+        32
+      ]
     },
     "sno": {
       "hidden_channels": 16,
       "n_layers": 4,
-      "shears": [1, 1, 2, 2, 4, 4, 8]
+      "shears": [
+        1,
+        1,
+        2,
+        2,
+        4,
+        4,
+        8
+      ]
     },
     "lfno": {
       "hidden_channels": 16,
       "n_layers": 4,
-      "n_modes": [32, 32],
+      "n_modes": [
+        32,
+        32
+      ],
       "predictor_hidden_channels": 8,
-      "predictor_n_modes": [8, 8],
+      "predictor_n_modes": [
+        8,
+        8
+      ],
       "predictor_n_layers": 3,
       "n_streams": 2,
       "sigma": null,
@@ -46,9 +69,20 @@
     "lsno": {
       "hidden_channels": 16,
       "n_layers": 4,
-      "shears": [1, 1, 2, 2, 4, 4, 8],
+      "shears": [
+        1,
+        1,
+        2,
+        2,
+        4,
+        4,
+        8
+      ],
       "predictor_hidden_channels": 8,
-      "predictor_n_modes": [8, 8],
+      "predictor_n_modes": [
+        8,
+        8
+      ],
       "predictor_n_layers": 3,
       "n_streams": 2,
       "sigma": null,
@@ -61,15 +95,26 @@
     "optimizer": {
       "name": "adamw",
       "lr": 0.001,
-      "weight_decay": 0.0001
-    }
+      "weight_decay": 0.0001,
+      "decay_policy": "selective",
+      "scheduler": {
+        "name": "step",
+        "step_size": 100,
+        "gamma": 0.5
+      }
+    },
+    "mode": "rollout",
+    "horizon": 30,
+    "validation_mode": "rollout",
+    "validation_horizon": 30,
+    "checkpoint_steps": true
   },
   "loader": {
-    "batch_size": 32,
+    "batch_size": 4,
     "num_workers": 0
   },
   "trainer": {
-    "max_epochs": 100,
+    "max_epochs": 500,
     "accelerator": "gpu",
     "devices": 8,
     "num_nodes": 1,
@@ -79,7 +124,7 @@
     "gradient_clip_val": 0
   },
   "early_stopping": {
-    "patience": 30
+    "patience": 150
   },
   "cases": [
     {

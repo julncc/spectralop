@@ -30,7 +30,7 @@ def build_sno(
     shared builder contract, including hidden_channels >= 2.
 
     Each block has independent weights and basis storage. Lifting, projection,
-    instance normalization, GELU, channel MLPs and skips are provided by neuralop.
+    GELU, channel MLPs and skips are provided by neuralop, without hidden normalization.
     The caller owns seeding, device placement and training. Native model state
     metadata includes the layer factory; use trusted serialized model states
     and pass a copy to native load_state_dict if retaining that dictionary.

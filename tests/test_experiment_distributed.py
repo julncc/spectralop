@@ -105,6 +105,7 @@ def _cli_context(root, config):
     probe.mkdir()
     (probe / "sitecustomize.py").write_text(_EXECUTION_PROBE, encoding="utf-8")
     package_source = Path(__file__).resolve().parents[1] / "src"
+    datum_source = Path(__file__).resolve().parents[2] / "datum" / "src"
     environment = dict(os.environ)
     rank_variables = (
         "RANK",
@@ -130,7 +131,7 @@ def _cli_context(root, config):
         MKL_NUM_THREADS="1",
         GLOO_SOCKET_IFNAME="lo",
         MPLCONFIGDIR=str(root / "matplotlib"),
-        PYTHONPATH=os.pathsep.join((str(probe), str(package_source))),
+        PYTHONPATH=os.pathsep.join((str(probe), str(package_source), str(datum_source))),
     )
     return path, environment
 
@@ -310,26 +311,45 @@ class DistributedExperimentTests(unittest.TestCase):
             (expected, self.result),
         )
 
-    def test_nondivisible_validation_pair_count_is_rejected(self):
-        """This test aims to verify that the distributed CLI rejects validation pair counts requiring sampler padding.
+    def test_nondivisible_validation_mean_includes_sampler_padding(self):
+        """This test aims to verify that the distributed CLI includes padded validation visits in its mean.
 
         Test ID: ED01d
         Given: Nine four-frame records split into three folds leave nine adjacent validation pairs for two ranks.
         When: Run the actual two-rank experiment CLI.
-        Expect: A nonzero exit naming validation divisibility and no completed result.json.
-        Why: Padding would repeat a validation pair and bias the score used to select checkpoints.
+        Expect: Training completes and the saved score matches the ten visits: nine distinct pairs plus the first pair repeated, within 3e-6 tolerance.
+        Why: Permitted sampler padding must be documented and measured as repeated visits rather than an exact unique-pair mean.
         """
+        import numpy as np
+        from datum.preparation import load_prepared
+        from spectralop.models import build_fno
+        from spectralop.training import OperatorModule
+
         with tempfile.TemporaryDirectory(
             prefix="spectralop-experiment-ddp-uneven-"
         ) as temporary:
             root = Path(temporary)
-            result = invoke_distributed_cli(root, distributed_config(root, records=9, frames=4))
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(
-                "validation pair count must be divisible",
-                result.stdout + result.stderr,
+            config = distributed_config(root, records=9, frames=4)
+            result = invoke_distributed_cli(root, config)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            output = root / "run"
+            saved = json.loads((output / "result.json").read_text())
+            module = OperatorModule.load_from_checkpoint(
+                output / saved["best_checkpoint"],
+                model=build_fno(**config["model"]["parameters"]), weights_only=False,
+            ).eval()
+            records, plan = load_prepared(output)
+            catalog = {record.record_id: record for record in records}
+            fields = [catalog[ref.record_id].fields["state"].values for ref in plan.folds[0].val]
+            inputs = torch.from_numpy(np.stack([field[index] for field in fields for index in range(3)]).astype(np.float32))
+            targets = torch.from_numpy(np.stack([field[index + 1] for field in fields for index in range(3)]).astype(np.float32))
+            with torch.no_grad():
+                losses = (module(inputs) - targets).square().flatten(1).mean(dim=1)
+            # Two equal shards require ten visits; the nonshuffled sampler repeats index zero.
+            expected = (losses.sum() + losses[0]) / 10
+            self.assertAlmostEqual(
+                saved["best_validation_loss"], expected.item(), delta=3e-6,
             )
-            self.assertFalse((root / "run" / "result.json").exists())
 
     def test_odd_record_count_with_even_pair_count_is_accepted(self):
         """This test aims to verify that the distributed CLI checks validation pair counts rather than record counts.

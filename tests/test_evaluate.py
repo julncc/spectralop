@@ -1,6 +1,7 @@
 """Exercise finished-checkpoint rollout evaluation with real folded simulations."""
 
 import csv
+import io
 import json
 from pathlib import Path
 import shutil
@@ -12,12 +13,14 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 import torch
+from datum.records import Field, Record
 from datum.preparation import load_prepared
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from spectralop.training import benchmark
-from spectralop.training.evaluate import evaluate, main
+from spectralop.training.evaluate import _COLUMNS, _Fit, _forecast, evaluate, main
 from spectralop.training.module import OperatorModule
+from spectralop.training.trajectory_pairs import _field_description
 from test_benchmark_run import save_benchmark, tiny_benchmark
 from test_experiment_run import public_model
 
@@ -62,7 +65,8 @@ class RolloutEvaluationTests(unittest.TestCase):
             cls.finished[key] = run
         cls.case = Path(runs[0]["data"]["path"])
         cls.records, cls.plan = load_prepared(cls.case)
-        evaluate(cls.case.parent, output=cls.root / "evaluation", device="cpu", horizon=3, fps=4)
+        evaluate(cls.case.parent, output=cls.root / "evaluation", device="cpu",
+                 first_forecast_frame=2, horizon=3, fps=4)
         cls.output = cls.root / "evaluation" / cls.case_name
 
     def test_scores_saved_test_records_at_aligned_forecast_times(self):
@@ -150,7 +154,7 @@ class RolloutEvaluationTests(unittest.TestCase):
         case = self.root / "common-fold" / self.case_name
         shutil.copytree(self.case, case, ignore=shutil.ignore_patterns("*-fold-1", "*-fold-2"))
         destination = self.root / "common-evaluation"
-        evaluate(case.parent, output=destination, device="cpu", horizon=2, fps=4)
+        evaluate(case.parent, output=destination, device="cpu", first_forecast_frame=2, horizon=2, fps=4)
         reference = json.loads((destination / self.case_name / "comparison" / "selection.json").read_text())["reference"]
         self.assertEqual(reference["kind"], "saved_test")
         self.assertIn((reference["record_id"], reference["group_id"]),
@@ -174,6 +178,109 @@ class RolloutEvaluationTests(unittest.TestCase):
                 self.assertEqual(animation.n_frames, 3)
                 animation.seek(2)
                 animation.load()
+
+    def test_other_completed_histories_do_not_change_a_fixed_forecast(self):
+        """This test aims to verify that evaluating a fit alone or alongside other histories gives identical predictions.
+
+        Test ID: EV01i
+        Given: A saved history-one FNO and a campaign also containing history-two fits.
+        When: Evaluate the FNO alone and the full campaign from frame two for three predictions.
+        Expect: The FNO's predicted arrays and every held-out metrics row are identical.
+        Why: Completion of another training run must not change an existing model's measured forecast.
+        """
+        fit = Path(self.finished[("fno", 1, 0)]["output_dir"])
+        captures = []
+
+        def capture(directory, record, field, predictions, *args):
+            if directory.parent.name == "runs" and directory.name == fit.name:
+                captures.append(next(iter(predictions.values())).copy())
+
+        alone = self.root / "invariance-alone"
+        together = self.root / "invariance-together"
+        with patch("spectralop.training.evaluate._figures", side_effect=capture):
+            evaluate(fit, output=alone, device="cpu", first_forecast_frame=2, horizon=3)
+            evaluate(self.case, output=together, device="cpu", first_forecast_frame=2, horizon=3)
+        self.assertEqual(len(captures), 2)
+        np.testing.assert_array_equal(captures[0], captures[1])
+        relative = Path(self.case_name) / "runs" / fit.name / "metrics.csv"
+        self.assertEqual(csv_rows(alone / relative), csv_rows(together / relative))
+
+    def test_forecast_origin_before_history_fails_before_loading_models(self):
+        """This test aims to verify that evaluation rejects an origin that cannot supply every fit's history.
+
+        Test ID: EV01j
+        Given: Completed history-one and history-two fits and first forecast frame one.
+        When: Request a two-step evaluation with model loading mocked.
+        Expect: An insufficient-history error and no model loading.
+        Why: Negative history slicing would silently read the wrong observations.
+        """
+        with patch("spectralop.training.evaluate._load_model") as loader:
+            with self.assertRaisesRegex(ValueError, "must be at least history 2"):
+                evaluate(self.case, output=self.root / "short-history", device="cpu",
+                         first_forecast_frame=1, horizon=2)
+            loader.assert_not_called()
+
+    def test_forecast_beyond_test_record_fails_before_loading_models(self):
+        """This test aims to verify that evaluation rejects a forecast ending beyond a held-out trajectory.
+
+        Test ID: EV01k
+        Given: Six-frame test records and a forecast beginning at frame two for five steps.
+        When: Request evaluation with model loading mocked.
+        Expect: An out-of-bounds error and no model loading.
+        Why: Missing future observations must not shorten the measured horizon silently.
+        """
+        with patch("spectralop.training.evaluate._load_model") as loader:
+            with self.assertRaisesRegex(ValueError, "plus horizon 5 exceeds 6"):
+                evaluate(self.case, output=self.root / "long-forecast", device="cpu",
+                         first_forecast_frame=2, horizon=5)
+            loader.assert_not_called()
+
+    def test_forecast_beyond_comparison_record_fails_before_loading_models(self):
+        """This test aims to verify that evaluation checks the independent comparison interval before loading models.
+
+        Test ID: EV01l
+        Given: Six-frame test records and a supplied comparison reference containing only three frames.
+        When: Request two predictions beginning at frame two.
+        Expect: An error naming the short comparison record and no model loading.
+        Why: A valid test population does not guarantee that a separately generated comparison covers the same interval.
+        """
+        field = self.records[0].fields["state"]
+        short = Field(field.values[:3], field.axes, channel_axis="channel", channel_names=field.channel_names,
+                      evolution_axis="time", coordinates={**field.coordinates, "time": field.times[:3]})
+        record = Record("short-comparison", "short-comparison", "comparison", {"state": short})
+        with (
+            patch("spectralop.training.evaluate._comparison_reference", return_value=(record, {})),
+            patch("spectralop.training.evaluate._load_model") as loader,
+        ):
+            with self.assertRaisesRegex(ValueError, "short-comparison.*plus horizon 2 exceeds 3"):
+                evaluate(self.case, output=self.root / "short-comparison", device="cpu",
+                         first_forecast_frame=2, horizon=2)
+            loader.assert_not_called()
+
+
+class EvaluationTimeTests(unittest.TestCase):
+    def test_forecast_metrics_preserve_physical_observation_times(self):
+        """This test aims to verify that evaluation writes saved physical times rather than frame indices multiplied by dt.
+
+        Test ID: EV02a
+        Given: A constant four-frame field observed at times 5.0, 5.25, 5.5 and 5.75.
+        When: Forecast frames two and three with an identity model.
+        Expect: The metrics rows identify physical times 5.5 and 5.75.
+        Why: Scientific trajectories may begin at a nonzero physical time.
+        """
+        field = Field(np.ones((4, 1, 4, 4), dtype=np.float32), ("time", "channel", "x", "y"),
+                      channel_axis="channel", channel_names=("u",), evolution_axis="time",
+                      coordinates={"time": np.array([5.0, 5.25, 5.5, 5.75]),
+                                   "x": np.arange(4, dtype=np.float64), "y": np.arange(4, dtype=np.float64)})
+        record = Record("shifted-time", "shifted-time", "constant", {"state": field})
+        fit = _Fit(Path("identity"), "identity", {}, 0, 1, "state", _field_description(field, 1, 0.25),
+                   Path("unused.ckpt"), {}, 0.0)
+        stream = io.StringIO()
+        writer = csv.writer(stream)
+        writer.writerow(_COLUMNS)
+        _forecast(fit, torch.nn.Identity(), record, 2, 2, writer, device="cpu", keep=False)
+        rows = list(csv.DictReader(io.StringIO(stream.getvalue())))
+        self.assertEqual([(int(row["frame"]), float(row["time"])) for row in rows], [(2, 5.5), (3, 5.75)])
 
 
 class EvaluationDeviceTests(unittest.TestCase):

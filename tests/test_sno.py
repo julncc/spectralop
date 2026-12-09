@@ -49,11 +49,11 @@ def native():
         n_modes=(8, 9),
         n_layers=2,
         conv_module=partial(SNOConv2d, size=(8, 9), shears=(1, 1)),
-        lifting_channel_ratio=2,
+        lifting_channel_ratio=0,
         projection_channel_ratio=2,
         positional_embedding="grid",
         non_linearity=F.gelu,
-        norm="instance_norm",
+        norm=None,
         complex_data=False,
         use_channel_mlp=True,
         channel_mlp_dropout=0.0,
@@ -1122,7 +1122,7 @@ class ModelTests(TorchTests):
         """This test aims to verify that build_sno preserves the explicitly specified native backbone computation.
 
         Test ID: N02c
-        Given: The public builder and an independent native FNO declaration each start from seed 31.
+        Given: The public builder and an independent native FNO declaration both use one biased affine lift and each start from seed 31.
         When: Evaluate both on two-channel 8 by 9 fields.
         Expect: Their three-channel predictions are exactly equal.
         Why: A custom spectral method must not silently alter surrounding lifts, skips, normalization or projection.

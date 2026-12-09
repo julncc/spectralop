@@ -86,7 +86,7 @@ class ExperimentConfigurationTests(unittest.TestCase):
         Test ID: EX01a
         Given: A two-channel FNO request omitting optional training and loader settings.
         When: Read its JSON configuration.
-        Expect: MSE, AdamW settings, batch size four, CPU, one device and no early stop.
+        Expect: One-step MSE, no horizon, checkpointing enabled, zero transport weights, AdamW settings, batch size four, CPU, one device and no early stop.
         Why: Replaying a resolved request must not depend on hidden Trainer defaults.
         """
         result = self.load(configuration())
@@ -94,7 +94,14 @@ class ExperimentConfigurationTests(unittest.TestCase):
             result["training"],
             {
                 "loss": "mse",
-                "optimizer": {"name": "adamw", "lr": 0.001, "weight_decay": 0.0},
+                "mode": "one_step", "horizon": None, "checkpoint_steps": True,
+                "validation_mode": "one_step", "validation_horizon": None,
+                "optimizer": {
+                    "name": "adamw", "lr": 0.001, "weight_decay": 0.0,
+                    "decay_policy": "selective",
+                },
+                "alignment_weight": 0.0,
+                "velocity_weight": 0.0,
             },
         )
         self.assertEqual(result["loader"], {"batch_size": 4, "num_workers": 0})
@@ -689,18 +696,18 @@ class ExperimentConfigurationTests(unittest.TestCase):
                 ):
                     self.load(config)
 
-    def test_history_defaults_to_one_input_frame(self):
-        """This test aims to verify that load_experiment_config defaults history to one frame.
+    def test_history_defaults_to_ten_input_frames(self):
+        """This test aims to verify that load_experiment_config defaults history to ten frames.
 
         Test ID: EX01af
         Given: A data request with path, fold and field, omitting history.
         When: Resolve its JSON configuration.
-        Expect: data.history equals one.
-        Why: The default request must explicitly record adjacent frame-to-frame training.
+        Expect: data.history equals ten.
+        Why: The default request must explicitly record its temporal context for replay.
         """
         config = configuration()
         del config["data"]["history"]
-        self.assertEqual(self.load(config)["data"]["history"], 1)
+        self.assertEqual(self.load(config)["data"]["history"], 10)
 
     def test_history_preserves_the_requested_input_frame_count(self):
         """This test aims to verify that load_experiment_config preserves the requested history.

@@ -1,6 +1,6 @@
 # Correctness tests
 
-The suite has 854 test methods. Each describes one observable behavior with a
+The suite has 1,377 test methods across 52 files. Each describes one observable behavior with a
 concrete Given / When / Expect / Why rationale. Parameter tables vary inputs
 for the same rule. Spectral tolerances reflect float32 FFT roundoff; transport
 tolerances account for interpolation arithmetic in the tested dtype. Native
@@ -9,7 +9,11 @@ environment.
 
 | File | Methods | What it establishes |
 | --- | ---: | --- |
+| `test_architecture_metadata.py` | 31 | Resolved modules and defaults, applied activations, U/IU sharing, Fourier support, shear schedules, normalization, transport settings, parameter counts and reporting without model/RNG mutation |
+| `test_architecture_artifacts.py` | 11 | Real standalone, benchmark and pretraining reports, JSON/checkpoint equality, stage trainability and portable prediction replay |
+| `test_linear_lifting.py` | 9 | Analytical affine outputs and gradients, pointwise Conv2d equivalence, shared family/predictor lifting, U/IU preservation and incompatible old-checkpoint rejection |
 | `test_backbone.py` | 41 | Explicit construction, native computation, coordinate opt-out, standalone/nested state replay, ownership, supported inputs and layer-factory integration |
+| `test_backbone_normalization.py` | 24 | No-normalization defaults, both-choice native computation/gradients, independent spatial statistics, explicit checkpoint choices, nested replay and native import guards |
 | `test_fno.py` | 11 | Fourier-specific public builder, native predictions and gradients, RNG, checkpoints and representative shared guards |
 | `test_fourier_backend.py` | 3 | Analytical Fourier modes, bandwidth truncation and an independent input derivative |
 | `test_shearlet_bank.py` | 51 | Log-radius windows, cone seams, four analytical basis terms, empty bands, grid parity, defaults and ownership |
@@ -19,30 +23,64 @@ environment.
 | `test_lagrangian.py` | 46 | Full LSNO composition, analytical source lookups, one bicubic field warp, residual selection, diagnostics, gradients and checkpoint configuration |
 | `test_lfno.py` | 27 | Native Fourier correction, paired LSNO transport, equal-seed predictor initialization, gradients, mode counts, ownership and checkpoint configuration |
 | `test_unet.py` | 50 | Periodic local branch, independent U and shared IU equations, all four enhanced families, gradients, ownership and checkpoint configuration |
-| `test_loss_curves.py` | 21 | Exact sparse CSV observations, loss labels, ambiguous/invalid input rejection and headless PNG rendering |
+| `test_loss_curves.py` | 27 | Exact sparse CSV observations, train-only curves, loss labels, ambiguous/invalid input rejection and headless PNG rendering |
 | `test_visualization.py` | 29 | Frequency-plane reconstruction, raw coverage, candidate IDs, rendering, ownership and explicit plotting inputs |
-| `test_training.py` | 45 | Supervised loss and gradient answers, explicit batch contracts, AdamW ownership, real Lightning fits, weighted metrics, checkpoint restoration and independent saved configuration |
+| `test_objective.py` | 12 | Per-example relative-L2 values and gradients, zero-target rejection, rescaling, precision boundaries, exact-match subgradients, layout and ownership |
+| `test_training.py` | 48 | Supervised loss and gradient answers, explicit batch contracts, AdamW ownership, real Lightning fits, relative-L2 learning/reload, weighted metrics, checkpoint restoration and independent saved configuration |
+| `test_transport_training.py` | 31 | Independent transport reductions and gradients, explicit channel selection, disabled terms, coefficient contracts, real predictor gradients, persisted component metrics and checkpoint replay |
+| `test_rollout_objective.py` | 38 | Predicted-frame feedback, temporal loss sums, analytical recurrent gradients, future-target isolation, transport components, checkpoint recomputation and real-model gradient parity |
+| `test_rollout_training.py` | 25 | Explicit Lightning dispatch, horizon guards, summed/per-step metrics, analytical optimizer updates, four model families, one-step validation and exact checkpoint resume |
+| `test_rollout_validation.py` | 25 | Independent validation mode/horizon, analytical recursive means, predicted-only feedback, no gradient graph, transport terms, finite means despite overflowing sums, ranking reversal and saved-protocol guards |
+| `test_rollout_validation_data.py` | 25 | Independent configuration, early frame-budget checks, exact 32/16/16 campaign roles and frames 10–39 at times 0.10–0.39, initial validation history, fixed origins, group separation, unselected test fields and role-specific metadata |
+| `test_rollout_validation_run.py` | 15 | Real FNO/LFNO fits, independently recomputed saved rollout scores, train-only pretraining, held-out field isolation, checkpoint/early-stop/plateau consumers and two-rank validation aggregation |
+| `test_rollout_configuration.py` | 13 | Strict mode/horizon/checkpoint settings, portable replay, relative-L2 JSON/plots, exact 32/16/16 campaign roles and refusal of impossible horizons before generation |
+| `test_rollout_run.py` | 20 | Role-specific datasets and provenance, real standalone/shared fits, train-only one-step pretraining, validation-based checkpoint selection, saved metrics and two distributed launch paths |
+| `test_transport_configuration.py` | 21 | Model-specific JSON defaults, explicit overrides, invalid settings, shared benchmark ownership, portable replay and real saved LSNO/LFNO objectives |
+| `test_transport_model.py` | 13 | Shared transport-only computation, core bypass and state preservation, history input, gradients and explicit mapping/input contracts |
+| `test_pretraining_configuration.py` | 15 | Model-specific pretraining budgets, explicit zero/overrides, residual requirements, portable settings and ten-frame examples |
+| `test_pretraining_module.py` | 30 | Unit field coefficient, velocity reduction, predictor-only Adam, raw logging, checkpoint stage/recipe validation and actual training |
+| `test_pretraining_run.py` | 20 | Real two-stage LSNO/LFNO fits, train-only windows, core preservation, fresh joint optimizer, distinct artifacts, one preparation, failure cleanup and both two-process launcher paths |
 | `test_optimizer_settings.py` | 28 | Explicit optimizer/scheduler settings, Adam selection, selective decay with numerical updates and independent plateau observations |
-| `test_training_distributed.py` | 7 | Two-process CPU Gloo fits, sampler sharding, parameter broadcast and synchronization, native complex updates, step counts and global validation means |
+| `test_decay_policy.py` | 20 | Adam/AdamW all/selective policies, independent coupled and decoupled updates, shared/frozen ownership, JSON and saved-run provenance, exact checkpoint continuation and changed-policy rejection |
+| `test_step_scheduler.py` | 20 | Explicit step settings, epoch learning-rate sequence, no validation dependency, accumulation, exact resume and a fresh clock after transport pretraining |
+| `test_training_distributed.py` | 8 | Two-process CPU Gloo fits, sampler sharding, parameter broadcast and synchronization, native complex updates, step counts and global validation totals and component means |
 | `test_experiment.py` | 40 | Strict JSON configuration, file-relative paths and positive input-history settings |
-| `test_trajectory_pairs.py` | 57 | Exact adjacent/window samples, channel packing, role and group separation, per-sample ownership, lineage and scientific field contracts |
+| `test_trajectory_pairs.py` | 58 | Exact adjacent/window samples, default history ten, channel packing, role and group separation, per-sample ownership, lineage and scientific field contracts |
+| `test_trajectory_rollout.py` | 46 | One initial-history sequence per record, explicit horizon, future-frame ordering, all-role leakage rejection before field access, held-out independence, copies and physical lineage |
 | `test_experiment_storage.py` | 16 | Owned scientific copies, source independence, portable settings, relocation with checkpoint replay and incomplete-run preservation |
 | `test_experiment_run.py` | 32 | Real configured fits, owned generation/import, failure preservation, all model families, checkpoints, CSV losses, saved plots and portable run metadata |
+| `test_prediction_inspection.py` | 18 | Deterministic sample selection, time/channel unpacking, original coordinates, recursive forecasts, best-checkpoint restoration, RNG preservation and channel rendering |
+| `test_prediction_inspection_run.py` | 10 | Real standalone and benchmark PNG/GIF exports, independent best-checkpoint forecasts, role horizons, test-field exclusion, completion failures and two-rank publication |
 | `test_execution_settings.py` | 43 | Node/device selection, CUDA visibility, automatic and explicit environments, rank consistency, cyclic Slurm placement and failure before generation |
 | `test_experiment_distributed.py` | 15 | Real local and torchrun CLI launches, simulated node ranks, rank-zero generation, execution metadata, exact validation means and launch mismatch refusal |
 | `test_benchmark.py` | 45 | Complete case/model/history/fold expansion, explicit shared shearlet schedule, numerical recipe and model construction, shared preparation, saved fold rotation and refusal of mismatched data/settings |
 | `test_benchmark_run.py` | 20 | Sixteen real scalar/wave fits, shared folds, pair isolation, checkpoint relocation, saved losses/plots, worker isolation and local/external two-rank launches |
 | `test_rollout.py` | 7 | Multichannel autoregressive feedback, inference mode, nonfinite forecasts, Euclidean and absolute errors, windowed SSIM and degenerate references |
 | `test_rollout_plots.py` | 3 | Numerical fields and signed errors on shared scales, grid orientation, PNG snapshots and GIF frame timing |
-| `test_evaluate.py` | 8 | Held-out checkpoint rollouts, forecast times, validation-based selection, shared references, comparison media, inference devices and case indices |
+| `test_evaluate.py` | 13 | Held-out checkpoint rollouts, identical predictions alone or alongside other histories, pre-inference interval guards, actual physical times, validation-based selection, shared references, comparison media, inference devices and case indices |
+| `test_rollout_evaluation.py` | 15 | Fixed API/CLI origin and horizon defaults and overrides, independent test/validation horizons, exact final-frame boundary, incompatible score/origin rejection, deterministic family selection and saved forecast protocol |
 | `test_modules.py` | 2 | Optional dependency boundaries and independence of reusable layers from complete models |
 | `test_package.py` | 32 | Models, banks, transport, U/IU updates, coverage plots, Lightning optimization and benchmark expansion from installed wheels and rebuilt source archives, including optional dependency metadata and test documentation |
 
 | Test family | Methods | Scope |
 | --- | ---: | --- |
+| PI01 | 18 | Smallest-record/earliest-window selection, single-sample reads, preserved time/channel order, metadata ownership, channel labels/scales, analytical feedback, test isolation and checkpoint loading |
+| PI02 | 9 | Real wave and benchmark artifacts, role-specific horizons, numerical/reference comparisons, held-out guards, nonzero-rank no-op and refusal to complete after rendering failure |
+| PI03 | 1 | One rank-zero prediction writer and readable artifacts after a real two-process CPU fit |
+| ARM01 | 25 | Actual widths, applied activations, skips, spectral support, shear schedules, predictor/core separation, U/IU replacements, same-shaped semantic differences, JSON round trips and reporting side effects |
+| ARM02 | 11 | Actual fit artifacts, checkpoint reports, frozen/restored core counts, relocation and identical predictions |
+| ARM03 | 3 | Hand-counted complex, shared and frozen parameters with buffers excluded |
+| ARM04 | 3 | Rank-zero publication, in-memory reports on other ranks and refusal to overwrite existing files |
+| BL01 | 9 | One biased affine lift without GELU, native Conv1d/Conv2d equivalence, analytical derivative, all-model inheritance, retained projection/blocks and incompatible two-layer state |
+| RV01–RV05 | 25 | Validation settings, recursive loss means, numerical range, feedback isolation, no gradients, epoch weighting, ranking reversal and checkpoint protocol |
+| RVD | 25 | Validation configuration and saved-role sequence construction, explicit frame budgets, exact campaign forecast interval, fixed histories and independent train/validation selection |
+| RVI01–RVI05 | 15 | Real configured validation and distributed mean verification, saved selection protocol and train-only pretraining |
+| RE01–RE02 | 15 | Explicit API/CLI intervals, comparable validation criteria, exact endpoint and saved evaluation origins/horizons |
 | B01 | 14 | Constructor boundaries, coordinate selector, lifting channels, default depth and mode-list ownership |
 | B02 | 14 | Native parameter/output/gradient/RNG parity, standalone/nested state replay and input ownership |
 | B03 | 13 | Forward contract and compatible layer factories |
+| BN01 | 11 | Inherited no-normalization defaults, selector guards, both-choice native parameters/forward/gradients, spatial instance-normalization formula and absence of affine/running state |
+| BN02 | 13 | Standalone/nested replay, changed or missing normalization rejection, native imports and explicit owned configuration |
 | N01 | 11 | Public FNO construction, computation, state and guarded input contract |
 | N02 | 12 | Public SNO model construction, native predictions and gradients, state, RNG and fixed-grid contract |
 | F01 | 3 | Independent analytical Fourier answers |
@@ -89,33 +127,72 @@ environment.
 | U04 | 7 | Checkpoint rejection of changed updates, iteration counts, steps, branch dimensions, Fourier modes and SNO grids |
 | U05 | 11 | Variant selection, explicit IU settings, numerical bounds, supported models, repeated conversion, model precision and fixed-grid limits |
 | LC01 | 21 | Raw loss curves, sparse rows, exact epoch/value coordinates, CSV validation, lazy imports and headless rendering |
+| LC02 | 6 | Train-only CSV plots without fabricated validation observations, exact values and strict metric/selector checks |
 | D01 | 8 | Independent odd/even frequency arrays, asymmetric Nyquist samples, raw coverage, masked holes, candidate-ID panels and singleton axes |
 | D02 | 7 | Frequency coordinates, PNG rendering, tensor/gradient/RNG ownership, lazy imports and explicit display |
 | D03 | 14 | Bank, grid, window, ID and selection contracts, including finite squared coverage |
 | TR01 | 8 | Model, objective, optimizer-number, parameter-dtype and Trainer-precision contracts |
-| TR02 | 8 | Model, tensor and RNG ownership, delegated inference, analytical MSE/MAE gradients, logging declarations and scalar hyperparameters |
+| OB01 | 12 | Independent relative-L2 ratios and derivatives, finite exact-match subgradients, explicit zero-target errors, extreme finite fields and float32 output limits |
+| TR02 | 9 | Model, tensor and RNG ownership, delegated inference, analytical MSE/MAE gradients, relative-L2 selection, logging declarations and scalar hyperparameters |
 | TR03 | 12 | Explicit two-field batches, BCHW shape, float32 precision, paired examples, device agreement, finite values and loss overflow |
-| TR04 | 12 | Unique AdamW parameters, actual learning, weighted validation, model and optimizer replay, independent checkpoint configuration and load-override rejection |
+| TR04 | 14 | Unique AdamW parameters, actual MSE/relative-L2 learning, weighted validation, model and optimizer replay, relative-L2 checkpoint selection, independent checkpoint configuration and load-override rejection |
 | TR05 | 5 | Plateau resume at both checkpoint timings, nested settings ownership, scheduler override rejection and learning-rate logging |
+| TT01 | 14 | Coefficient types/bounds, supported models, explicit channel mapping, velocity shape/precision/device/finiteness and output overflow |
+| TT02 | 9 | Hand-calculated totals/raw logs, shared loss selection, ordered/repeated channels, velocity derivatives, zero-weight equivalence, independent switches and one forward |
+| TT03 | 8 | Real LSNO/LFNO predictor gradients, correction exclusion, unchanged inference, coefficient checkpoint replay/refusal and persisted CSV components |
+| RLO01 | 16 | Complete sequence shape, channel, precision, device and finite-value contracts before forward, prediction failures and temporal overflow |
+| RLO02 | 12 | Recursive predictions, temporal sums, per-frame relative L2, multichannel history, target isolation, transport reductions, ownership and caller-controlled mode/backward |
+| RLO03 | 10 | Analytical parameter/input gradients, horizon-one equivalence, actual model/checkpoint parity, dropout RNG, no-grad behavior and recomputation settings |
+| RLT01 | 6 | Mode, horizon and checkpoint-setting contracts and owned saved recipe |
+| RLT02 | 10 | Training dispatch, horizon agreement, checkpoint forwarding, sum/mean logs and preserved one-step validation |
+| RLT03 | 3 | Analytical actual update, trajectory-weighted epoch metrics and four-family Lightning fits |
+| RLT04 | 6 | Saved rollout settings, exact resumed state and rejection of changed or missing recipe settings |
+| RLC01 | 10 | Explicit/default configuration, invalid mode/horizon/checkpoint settings, portable replay and relative-L2 configuration/plot values |
+| RLC02 | 3 | Campaign rollout/batch settings, actual disjoint 32/12/12 saved groups and pre-generation horizon bounds |
+| RLR01 | 6 | Train sequence versus validation window semantics, test exclusion, held-out independence, group conflicts and cross-role field consistency |
+| RLR02 | 8 | Real update counts, role-specific provenance, exact saved identities, sum/mean CSV components, independent validation selection, pretraining and replay artifacts |
+| RLR03 | 2 | Stage-mode restoration after failure and impossible forecast rejection before generation |
+| RLR04 | 1 | Shared-data benchmark worker performs rollout optimization |
+| RLR05 | 3 | Two-process Lightning/torchrun update counts, equal model replicas and one rank-zero preparation |
+| TC01 | 16 | LSNO/LFNO and U/IU coefficient defaults, FNO/SNO zeros, independent overrides, type/value/model/mapping errors, portable replay and benchmark ownership |
+| TC02 | 5 | Four real configured fits proving coefficient checkpoint snapshots, CSV weighted totals, active/disabled auxiliaries and JSON metadata persistence |
+| PTM01 | 13 | Transport equality, core bypass, gradients, unchanged core state, history conditioning, selected channels and input contracts |
+| PC01 | 15 | Pretraining epoch defaults/overrides, unsupported model/settings guards, ownership and ten-frame runnable configurations |
+| PTP01 | 9 | Supported model/mapping, positive learning rate, velocity coefficient, trainable predictor and precision contracts |
+| PTP02 | 10 | Unit field weight, raw velocity reduction, differentiable terms, chosen field objective, one transport call and no correction |
+| PTP03 | 4 | Predictor-only Adam, no scheduler/decay, ownership and delegated transport inference |
+| PTP04 | 6 | Saved stage/recipe identity and rejection of mismatched checkpoints |
+| PTP05 | 1 | Real train-only Lightning fit persists raw field, velocity and total losses |
+| PR01 | 12 | Train-only windows and metadata, core preservation, predictor updates, fresh optimizer, stage artifacts and preparation reuse |
+| PR02 | 3 | Disabled-stage behavior, completed-run preservation and shared benchmark preparation |
+| PR03 | 3 | Real Lightning-owned and torchrun two-rank preparation, stage transition and synchronized model parameters |
+| PR04 | 2 | Restoration of core trainability flags and role selection after a stage failure |
 | OP01 | 18 | Adam/AdamW and plateau configuration defaults, invalid settings and nested configuration ownership |
 | OP02 | 10 | Actual Adam/AdamW types, selective real/complex decay, model requirements and plateau scheduler observations |
-| TD01 | 7 | Two-rank sampler coverage, initial broadcast, synchronized updates, complex weights, optimizer counters, validation means and finite fitted parameters |
+| OP03 | 5 | Decay policy and coefficient guards, portable JSON and campaign propagation |
+| OP04 | 15 | Coupled Adam moments, real/complex updates, all/selective membership, shared/frozen ownership, zero/absent-gradient behavior, exact continuation and saved recipe/update counts |
+| ST01 | 12 | Required positive integer interval, finite decay factor, caller ownership, native StepLR selection and Python/JSON/benchmark settings |
+| ST02 | 8 | Actual epoch rates, train-only operation, accumulation, exact resume at three checkpoint scenarios, changed-policy rejection and separate transport/joint clocks |
+| TD01 | 8 | Two-rank sampler coverage, initial broadcast, synchronized updates, complex weights, optimizer counters, validation totals/component means and finite fitted parameters |
 | EX01 | 40 | Configuration defaults, strict JSON/schema/argument settings, explicit numeric boundaries and path resolution |
-| TP01 | 26 | Exact chronological windows, role isolation, whole-record boundaries, sample ownership and physical lineage |
+| TP01 | 27 | Exact chronological windows, default history ten, role isolation, whole-record boundaries, sample ownership and physical lineage |
 | TP02 | 31 | History/role arguments, saved record/group identity, disjoint memberships, field semantics, time intervals and float32 representability |
+| TQ01 | 21 | One prefix per record, default history ten, forecast-time shape, role isolation, target/input separation, owned tensors and metadata, DataLoader collation |
+| TQ02 | 25 | Explicit positive horizon, history/role guards, short records, all-role identity checks before field access, representative scientific contracts and unavailable indices |
 | ES01 | 16 | Owned generated/imported preparations, byte preservation, source removal, relative settings and moved-folder model replay |
 | EX03 | 32 | Owned generation/import/refusal, checkpoint learning, CSV selection scores, loss artifacts, portable provenance and configured model families |
 | EX04 | 43 | Hardware-independent parsing, runtime GPU selection, node counts, launcher/environment policy and external rank checks |
 | ED01 | 7 | Rank-zero generation, two-rank fitting, unique-pair validation scores and padding rejection |
 | ED02 | 8 | Explicit Lightning environment, actual torchrun, simulated nodes, execution metadata, once-only generation and pre-generation launch mismatch refusal |
-| BM01 | 35 | Zero-based case selection, batch size and patience, all 600 requested configurations, explicit SNO/LSNO shear schedule, actual recipe sampling and model construction, channel/residual contracts, independent settings and pre-generation validation |
+| BM01 | 35 | Zero-based case selection, batch size and patience, all 300 requested configurations, explicit SNO/LSNO shear schedule, actual recipe sampling and model construction, channel/residual contracts, independent settings and pre-generation validation |
 | BM02 | 10 | Once-per-case generation, disjoint 30/10/10 roles, validation and test coverage over five folds, portable settings, verified reuse and refusal of changed/corrupt shared data |
 | BM03 | 11 | All model/history scalar/wave fits, actual updates, shared scientific files and memberships, pair lineage, metrics/plots and relocation without prediction changes |
 | BM04 | 9 | Shared output roots for case array tasks, explicit worker subprocesses, failure propagation, preparation-only operation, coordinator guards, dry-run and actual local/torchrun two-rank fits |
 | RO01 | 3 | Autoregressive updates across histories and channels, inference context and nonfinite forecasts |
 | RO02 | 4 | Independent L2, relative L2, MAE and local SSIM answers, including zero references and small grids |
 | RP01 | 3 | Rectangular field orientation, fixed color scales, timed GIF frames and shape validation |
-| EV01 | 8 | Checkpoint restoration, test-only scoring, cross-model reference selection, paired image/animation outputs and API/CLI device and case selection |
+| EV01 | 12 | Checkpoint restoration, test-only scoring, invariant forecasts across discovered histories, pre-inference interval guards, cross-model references, paired media and API/CLI device and case selection |
+| EV02 | 1 | Saved physical times with a nonzero time origin and a known recursive forecast |
 
 ## Run
 
@@ -141,10 +218,22 @@ debug plots, `-p test_training.py` for the Lightning adapter and checkpoint
 contracts, and `-p test_training_distributed.py` for two-process CPU Gloo fits.
 Use `-p test_optimizer_settings.py` for optimizer configuration, selective decay
 and plateau scheduling.
+Use `-p test_objective.py` for relative-L2 mathematics and numerical boundaries.
+Use `-p test_transport_training.py` for optional penalties, gradients, separate
+component logging and coefficient checkpoint replay.
+Use `-p test_rollout_objective.py` for differentiable feedback, temporal sums,
+analytical gradients and activation checkpointing.
+Use `-p test_rollout_training.py` for Lightning dispatch and checkpoint resume,
+`-p test_rollout_configuration.py` for the JSON/campaign settings, and
+`-p test_rollout_run.py` for real saved-role fits and both distributed launch paths.
+Use `-p test_transport_configuration.py` for configured transport defaults,
+overrides, benchmark propagation and persisted real-run evidence.
 Use `-p test_modules.py` for optional dependency and layer-to-model boundaries.
 Use `-p 'test_experiment*.py'` for the configured runner, including its distributed
 CLI; use `-p test_experiment.py` for configuration alone and
 `-p test_trajectory_pairs.py` for role-isolated frame/window slicing.
+Use `-p test_trajectory_rollout.py` for initial-history and multi-frame target
+sequences, including checks that unrelated fold roles cannot supply observations.
 Use `-p test_experiment_storage.py` for owned data copies and moved-experiment
 replay, and `-p test_loss_curves.py` for plotted CSV observations and headless rendering.
 Use `-p test_execution_settings.py` for device selection and launcher settings.
@@ -166,7 +255,123 @@ python -B -m unittest discover -s tests -p 'test_rollout*.py' -v
 python -B -m unittest discover -s tests -p test_evaluate.py -v
 ```
 
+## Relative-L2 implementation verification — 9 December 2026
+
+From the package directory, using Python 3.12.16, PyTorch 2.10.0+cpu,
+Lightning 2.6.1 and neuraloperator 2.0.0 in `/tmp/spectralop-review-env`:
+
+```sh
+MPLCONFIGDIR=/tmp/spectralop-review-mpl OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m unittest discover -s tests -p test_objective.py -v
+MPLCONFIGDIR=/tmp/spectralop-review-mpl OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m unittest discover -s tests -p test_training.py -v
+```
+
+All **12 objective tests passed** in 0.007 seconds; all **48 training tests
+passed** in 0.971 seconds. The latter include the existing MSE/MAE, model-family,
+checkpoint and scheduler regressions, plus relative-L2 adapter selection,
+twenty-epoch scalar learning and checkpoint restoration. Timings exclude process
+startup/imports. This is a focused CPU result, not a full-suite or GPU/DDP
+verification. No numerical performance or generalization improvement is claimed.
+JSON loss selection and automatic plot-label integration are still pending.
+
+## Transport-penalty implementation verification — 9 December 2026
+
+Using the same Python 3.12.16, PyTorch 2.10.0+cpu, Lightning 2.6.1 and
+neuraloperator 2.0.0 environment, from the package directory:
+
+```sh
+MPLCONFIGDIR=/tmp/spectralop-review-mpl OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m unittest discover -s tests -p test_training.py -v
+MPLCONFIGDIR=/tmp/spectralop-review-mpl OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m unittest discover -s tests -p test_transport_training.py -v
+MPLCONFIGDIR=/tmp/spectralop-review-mpl OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m unittest discover -s tests -p test_training_distributed.py -v
+```
+
+All **48 adapter tests**, **31 transport tests**, and **8 distributed tests**
+passed. The adapter tests took 1.149 seconds. The transport tests took 0.575
+seconds, including one-epoch LSNO and
+LFNO fits with actual CSV logging. The distributed tests took 9.394 seconds
+and exercised six model families on two CPU/Gloo workers, enabling both
+penalties for LSNO, LFNO and IU-LSNO. An initial sandbox attempt could not
+open local synchronization sockets; the passing run used permitted loopback
+access. These are focused CPU results, not a full-suite, CUDA, eight-GPU,
+performance or generalization claim. JSON coefficients were pending at that
+adapter review and are covered by the configuration verification below;
+automatic component plots remain pending.
+
 ## Independent answers and evidence limits
+
+### Configured transport verification — 9 December 2026
+
+From the package directory, using Python 3.12.16, PyTorch 2.10.0+cpu,
+Lightning 2.6.1 and neuraloperator 2.0.0:
+
+```sh
+PYTHONPATH=src:../datum/src MPLCONFIGDIR=/tmp/spectralop-review-mpl OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m unittest discover -s tests -p test_experiment.py -v
+PYTHONPATH=src:../datum/src MPLCONFIGDIR=/tmp/spectralop-review-mpl OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m unittest discover -s tests -p test_experiment_run.py -v
+PYTHONPATH=src:../datum/src MPLCONFIGDIR=/tmp/spectralop-review-mpl OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m unittest discover -s tests -p test_transport_configuration.py -v
+```
+
+All **40 configuration tests** passed in 0.064 seconds, **32 experiment tests**
+in 4.004 seconds and **21 configured-transport tests** in 1.327 seconds. The
+new tests expand the checked-in mixed-model benchmark and perform four tiny
+CPU fits: LSNO and LFNO with default penalties, then both with explicit zeros.
+Each saved configuration, runtime record and checkpoint must contain the resolved
+weights. Actual CSV observations must satisfy task + 0.2*alignment +
+0.001*velocity for default runs, within `2e-6` relative and `1e-7` absolute
+tolerance for float32 reductions. Positive default diagnostics and exact zero
+disabled diagnostics are checked separately. A portable custom-weight config
+must reload without changing its coefficients. Reusing a shared training
+dictionary across LSNO and FNO must not transfer LSNO defaults into FNO.
+
+These are focused CPU results. No new DDP, GPU, speed or accuracy claim is made.
+The previously recorded adapter DDP checks remain separate evidence. The full
+suite was not rerun; its known obsolete benchmark validation-padding refusal
+assertion remains pending. The automatic plot still labels the recorded total
+with the base MSE/MAE name; label correction and component plotting are pending.
+
+### Loss mathematics and integration evidence
+
+Transport arithmetic uses two examples with task MSE 4, alignment MSE 5 and
+velocities 1 through 8 in shape `(2,2,2,1,1)`. The stream mean squares are
+16.5 and 34.5; their sum is 51. With alignment coefficient 0.5 and velocity
+coefficient 0.2, the expected total is `4 + 0.5*5 + 0.2*51 = 16.7` and the
+velocity derivative is `v/10`. Averaging over streams would fail these checks.
+Explicit mappings `(1,0)` and `(0,0)` establish ordered selection and gradient
+accumulation, without assuming the final input channels. The selected
+MSE/MAE/relative-L2 formula is independently checked for alignment.
+
+Disabled terms must remain unevaluated and log zero; this zero is not a
+measured transport diagnostic. Enabled terms share one model forward. Actual
+LSNO and LFNO gradients reach the predictor, while auxiliary losses alone
+leave correction parameters without gradients. The velocity-gradient fixture
+activates the initially zero predictor: a squared norm correctly has zero
+gradient at zero velocity. CSV fits establish persisted raw components and
+their weighted total. Two-process checks compare logged validation components
+with independently reduced full-dataset predictions, including unequal local
+batch sizes and without sampler padding. They do not establish exact means
+over unique examples when samplers repeat examples.
+
+Separate finite-value tests cover diagnostic values, raw velocity overflow and
+weighted-total overflow. Float64 square/reduction arithmetic must preserve a
+finite `1e38` mean even when one component's square exceeds float32 range.
+Comparisons allow stated float32 rounding; these checks do not guarantee finite
+gradients for all representable coefficients or arbitrarily small targets.
+Checkpoint tests restore coefficients and computed loss terms, reject changed
+coefficients, and refuse to infer coefficients absent from older checkpoints.
+
+Relative-L2 tests use two examples whose target norms are 5 and 12 and whose
+error norms are 5 and 24. The expected loss is `(1 + 2) / 2 = 1.5`, and prediction
+derivatives are independently calculated from
+`error / (batch_size * error_norm * target_norm)`. These tests distinguish
+per-example normalization from a batch-global ratio, a squared relative norm,
+and independent channel normalization. Float32 comparisons use stated tolerances
+up to `2e-6` for representable input/output rounding.
+
+Joint rescaling by `1e-30` or `1e30` retains the relative loss. Opposite fields
+of magnitude `3e38` have relative loss 2 despite a subtraction that would overflow
+float32. Float64 internal arithmetic must preserve both cases. Separate tests
+require explicit zero-target errors, zero loss and a zero subgradient at exact
+agreement with nonzero targets, and rejection when the final scalar cannot fit
+float32. A tiny-target derivative of `1e30` remains representable; this is not a
+guarantee for arbitrarily small denominators or upstream model gradients.
 
 Experiment configuration tests parse actual JSON files. They distinguish
 booleans from integer counts, reject repeated keys and nonfinite JSON values,
@@ -231,7 +436,9 @@ and GPU/NCCL correctness remain unverified. Dataset and group declarations canno
 independence of scientific relatives that were never assigned the same group.
 
 The native comparison model is constructed separately with explicit architecture
-settings and the same initial RNG state. Matching it establishes faithful
+settings, including `lifting_channel_ratio=0`, and the same initial RNG state.
+The affine lifting tests also use hand-set channel matrices and analytical
+derivatives independent of neuralop. Matching the complete native model establishes faithful
 integration, but cannot detect a defect shared by both models. The Fourier tests
 therefore use independently known constants, signed plane waves and Nyquist
 modes. A full-band unit multiplier must preserve them. A cropped multiplier
@@ -526,6 +733,535 @@ derivatives and native integration are tested; successful training on a PDE
 dataset remains a separate empirical question.
 
 ## Recorded verification
+
+### Post-fit train and validation prediction plots — 2026-12-09
+
+All **131 focused tests and 98 subtests passed** across five runs:
+
+- Eighteen new selection, rendering-input and checkpoint tests: 18 tests and
+  10 subtests in 4.09 seconds.
+- Real wave and benchmark inspections, role isolation and publication failures:
+  9 tests and 18 subtests in 8.19 seconds.
+- A real two-process CPU fit through torchrun: 1 test and 4 subtests in
+  17.07 seconds, with exactly one prediction writer on global rank zero.
+- Existing standalone fits, recursive forecasting and plot-renderer regressions:
+  42 tests and 13 subtests in 24.75 seconds.
+- Existing benchmark, pretraining, rollout-validation and held-out evaluation
+  regressions: 61 tests and 53 subtests in 56.27 seconds.
+
+The new tests establish concrete inspection answers. A last-frame-plus-one model
+must forecast `[4, 5, 6]` from a history ending in 3 even when future targets are
+`[100, 200, 300]`. Reordering catalogs must still select the earliest window of
+the smallest record ID. A real two-channel wave fit has three training forecasts
+and two validation forecasts, so each GIF must contain the corresponding number
+of frames. Renderer inputs must exactly match a separately restored best model
+and the selected saved observations after their float32 cast. Deliberately
+changing the live model and last checkpoint to outputs 123 and 456 makes using
+either wrong weight source detectable. Held-out record sentinels reject field
+access; inspection completes using only the already selected role datasets.
+
+Failure and ownership checks ensure that rendering errors propagate without a
+completed result, nonzero ranks do no publication, checkpoint loading preserves
+the CPU RNG, and saved frame/time metadata remains unchanged. The two-rank test
+executes rendering after Lightning's fit teardown and opens the resulting files.
+The initial sandbox attempt blocked PyTorch's local sockets; the same test passed
+with socket access. A real saved PNG was also visually inspected for field/error
+alignment, readable time labels and consistent scales.
+
+Run the new tests from the workspace root:
+
+```sh
+PYTHONPATH=spectralop/src:datum/src MPLCONFIGDIR=/tmp/spectralop-review-mpl \
+OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m pytest -q \
+  spectralop/tests/test_prediction_inspection.py \
+  spectralop/tests/test_prediction_inspection_run.py \
+  -o cache_dir=/tmp/spectralop-review-pytest-cache --tb=short
+```
+
+The two-rank test requires local communication sockets. These checks establish
+CPU execution and artifact correctness; eight-GPU execution and scientific
+prediction quality were not tested. The full suite was not rerun. The catalog
+audit validates 1,377 documented methods across 52 files with unique test IDs.
+
+### Single linear input lifting — 2026-12-09
+
+All **413 focused tests and 772 subtests passed** across four runs:
+
+- Nine new affine-lifting tests and the existing backbone/FNO/SNO/LFNO suites:
+  161 tests and 298 subtests.
+- Predictor, Lagrangian, U/IU and normalization regressions: 169 tests and
+  395 subtests.
+- Architecture reports, artifact replay and real standalone/shared/pretraining
+  fits: 77 tests and 79 subtests.
+- Six native-parity checks from installed wheels and rebuilt source archives.
+
+The tests independently verify the lifting operation with a hand-set matrix,
+including negative outputs and an analytical input derivative. An independent
+1x1 Conv2d agrees within float32 roundoff. Family and enhancement checks verify
+that one biased map reaches every core and the predictor, while projection and
+hidden-block structure remain unchanged. Native parity now explicitly selects
+`lifting_channel_ratio=0`; it does not compare against the backend's default
+two-layer lift. The old tensor layout is rejected on loading.
+
+Saved architecture reports have direct input-to-hidden channel widths and no
+applied lifting activation; multi-layer projection still reports GELU. Real
+fits verify report/checkpoint agreement, stage trainability and relocated
+prediction replay with the new architecture. All new tests document concrete
+Given / When / Expect / Why cases; the catalog audit covers 1,349 methods.
+
+Run the model and training checks from the workspace root:
+
+```sh
+PYTHONPATH=spectralop/src:datum/src MPLCONFIGDIR=/tmp/spectralop-review-mpl \
+OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m pytest -q \
+  spectralop/tests/test_linear_lifting.py spectralop/tests/test_backbone.py \
+  spectralop/tests/test_fno.py spectralop/tests/test_sno.py spectralop/tests/test_lfno.py \
+  spectralop/tests/test_transport_predictor.py spectralop/tests/test_lagrangian.py \
+  spectralop/tests/test_unet.py spectralop/tests/test_backbone_normalization.py \
+  spectralop/tests/test_architecture_metadata.py spectralop/tests/test_architecture_artifacts.py \
+  spectralop/tests/test_experiment_run.py::ExperimentRunTests \
+  spectralop/tests/test_benchmark_run.py::SharedBenchmarkFits \
+  spectralop/tests/test_pretraining_run.py::SharedPretrainingRunTests
+```
+
+The six packaging checks are `test_wheel_preserves_native_fno_output`,
+`test_source_archive_rebuild_preserves_native_fno_output`,
+`test_wheel_preserves_build_fno_output`,
+`test_source_archive_rebuild_preserves_build_fno_output`,
+`test_wheel_preserves_sno_model_output` and
+`test_source_archive_rebuild_preserves_sno_model_output` in
+`test_package.py::PackageTests`.
+
+Environment: Python 3.12.16, PyTorch 2.10.0+cpu, Lightning 2.6.1 and
+neuraloperator 2.0.0. GPU and distributed execution, the full suite and the
+full-size campaign were not rerun for this change. Passing these checks does
+not establish accuracy, convergence or training-speed improvements. The user
+authorized the backbone and architecture-reporting changes together; other
+model-file changes only correct their lifting documentation.
+
+### Resolved architecture artifacts — 2026-12-09
+
+All **78 focused tests and 89 subtests passed** across metadata, real-fit
+regressions and distributed checks. Forty new tests document the architecture
+report; 35 existing standalone/benchmark/pretraining tests and three existing
+two-process tests protect the callback paths.
+
+The new checks compare actual models with explicit expected widths, rFFT bin
+counts, shear schedules, coordinate channels, normalization and U/IU sharing.
+Reports distinguish changed IU steps and residual selections even when parameter
+shapes agree. Hand-counted examples establish the real-scalar count convention.
+Poisoned forward methods and separate state/RNG/mode snapshots show that reporting
+does not execute or modify the model. Real FNO and LSNO fits establish matching
+JSON/checkpoint reports, stage-specific trainability and exact prediction replay
+after relocation. The same callbacks remain active in shared-data benchmarks.
+
+Run the new tests and affected existing fit cases from the workspace root:
+
+```sh
+PYTHONPATH=spectralop/src:datum/src MPLCONFIGDIR=/tmp/spectralop-review-mpl \
+OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m pytest -q \
+  spectralop/tests/test_architecture_metadata.py \
+  spectralop/tests/test_architecture_artifacts.py \
+  spectralop/tests/test_experiment_run.py::ExperimentRunTests \
+  spectralop/tests/test_benchmark_run.py::SharedBenchmarkFits \
+  spectralop/tests/test_pretraining_run.py::SharedPretrainingRunTests \
+  spectralop/tests/test_pretraining_run.py::DistributedPretrainingRunTests
+```
+
+The distributed cases exercise local Lightning and external torchrun launches
+with two CPU Gloo workers, including transport pretraining followed by joint
+training. They required permission to create local sockets outside the execution
+sandbox. The environment was Python 3.12.16, PyTorch 2.10.0+cpu, Lightning 2.6.1
+and neuraloperator 2.0.0. The documentation audit checked all 1,338 methods for
+unique IDs and complete Given / When / Expect / Why descriptions.
+
+The full suite, GPU execution and the full-size campaign were not run for this
+change. Reports are inspection artifacts; these tests do not establish new
+checkpoint compatibility enforcement, source-code identity or accuracy of model
+comparisons. Existing model loading checks are unchanged.
+
+### Fixed forecast origin and 30-step campaign — 2026-12-09
+
+All **111 focused tests and 228 subtests passed** on CPU in two runs:
+28 evaluator tests with 18 subtests (12.12 seconds), and 83 campaign
+configuration/data tests with 210 subtests (12.26 seconds). Seven new test
+methods document the fixed-interval behavior; existing API and campaign
+expectations were updated directly.
+
+The checks establish that:
+
+- A saved FNO produces identical predicted arrays and every held-out metrics row
+  when evaluated alone or alongside completed fits with different histories.
+- API and CLI default to first forecast frame 10 and horizon 30, and honor
+  explicit alternatives. Invalid integer settings fail before evaluation.
+- Insufficient history or future frames in either test or comparison records
+  fail before model loading. The exclusive endpoint may equal the frame count.
+- Physical timestamps come from saved coordinates, including a nonzero time
+  origin; they are not reconstructed from frame indices.
+- The campaign retains N=256, T=100, dt=0.01 and 64 trajectories split 32/16/16.
+  Its actual training and validation sequences observe frames 0–9 and target
+  frames 10–39, at physical times 0.10–0.39.
+
+Run the same focused files from the workspace root:
+
+```sh
+PYTHONPATH=spectralop/src:datum/src MPLCONFIGDIR=/tmp/spectralop-review-mpl \
+OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m pytest -q \
+  spectralop/tests/test_evaluate.py spectralop/tests/test_rollout_evaluation.py \
+  spectralop/tests/test_rollout_configuration.py \
+  spectralop/tests/test_rollout_validation_data.py spectralop/tests/test_benchmark.py
+```
+
+The environment was Python 3.12.16, PyTorch 2.10.0+cpu, Lightning 2.6.1 and
+neuraloperator 2.0.0. The documentation audit checked all 1,298 test methods for
+unique IDs and complete Given / When / Expect / Why descriptions and refreshed
+the case catalog. The full suite, 256² campaign and GPU execution were not run
+for this change. Distributed training behavior is unchanged by this evaluator
+and campaign-horizon update; earlier distributed evidence remains below.
+
+### Rollout validation and test selection — 2026-12-09
+
+Added **78 documented test methods** across the four validation/evaluation
+files. Each records its concrete Given / When / Expect / Why rationale in
+`CASES.md`. The selected regression checks passed: **574 local methods with
+779 subtests**, plus **33 distributed methods with 88 subtests**. The full
+1,291-method suite was not rerun for this change.
+
+The checks establish independently computed MSE/MAE/relative-L2 forecast means,
+raw transport components and weighted totals, predicted-only feedback, absence
+of a validation gradient graph, fixed validation origins and horizons, and
+saved selection settings. A hand-computed recurrence reverses the ranking of
+two models between one-step and recursive validation. Large finite means stay
+representable even when their temporary temporal sums exceed float32 range.
+Real FNO/LFNO fits restore best checkpoints whose validation scores agree with
+independent recursive computations. Pretraining sees only training windows;
+test fields are inaccessible at the fitting dataset boundary.
+
+Two-rank CPU runs verify the unique-trajectory validation mean when membership
+counts divide evenly, together with existing local and external launcher,
+pretraining, synchronization and checkpoint checks. The initial sandbox blocked
+local sockets; these tests were rerun with permission outside it. One old test
+still expected rejection of sampler padding. Its assertion and rationale now
+verify the permitted mean over padded visits, including the repeated example;
+that corrected case passed separately. No padding restriction was introduced.
+
+From the package directory, run the added cases with:
+
+```sh
+PYTHONPATH=src:../datum/src MPLCONFIGDIR=/tmp/spectralop-tests-mpl OMP_NUM_THREADS=1 \
+  python -m pytest -q tests/test_rollout_validation*.py tests/test_rollout_evaluation.py
+```
+
+The distributed fixture requires local sockets. The tested runtime was Python
+3.12.16, PyTorch 2.10.0+cpu, Lightning 2.6.1 and neuraloperator 2.0.0. GPU/NCCL,
+eight-GPU execution, the full 256² campaign and physical multi-node execution
+remain unverified. All changed production files parse with Python 3.10 syntax;
+execution under Python 3.10 was not tested.
+
+### Shared-backbone normalization — 2026-12-09
+
+`build_operator` now accepts `norm=None` (default) and `norm="instance_norm"`.
+Existing model builders, Lagrangian correction cores and transport predictors
+inherit no hidden normalization. The new selector is currently exposed only
+through the shared builder; per-model and JSON selectors are later review units.
+An extra-state declaration records the base choice because native instance
+normalization has no learned affine parameters or running-statistic buffers.
+Matching standalone and nested states restore predictions; a declared different
+choice is rejected even with nonstrict loading. Strict loading also rejects a
+missing declaration. Native FNO imports require explicit matching metadata.
+
+All **618 selected tests and 1,169 subtests passed**, including **24 new tests**.
+The 297 existing model tests cover backbone, FNO, SNO, transport predictor,
+LSNO, LFNO and U/IU models. Another 297 checks cover training, rollout objective,
+rollout training, transport training, pretraining module, transport model,
+experiment configuration/run, evaluation and built packages. Direct wheels and
+wheels rebuilt from source archives pass their installed-model checks. The new
+normalization cases independently compare parameters, outputs and input/parameter
+gradients with native neuralop under each setting. An explicit spatial
+mean/variance calculation checks instance normalization separately.
+
+The catalog validates all 1,213 method IDs and Given/When/Expect/Why descriptions.
+These are CPU checks, including float32 gradients and checkpoint replay; they do
+not establish which normalization choice improves prediction accuracy. No full
+campaign, GPU training or distributed launch was run for this change. U/IU
+replacement blocks still have no normalization, and their backbone declaration
+records base-construction provenance rather than an active replacement norm.
+
+### Explicit optimizer decay policies — 2026-12-09
+
+Both Adam and AdamW now accept `weight_decay` and `decay_policy` (`all` or
+`selective`). Adam defaults to all trainable parameters and adds decay to the
+gradient before updating its moments. AdamW retains selective grouping and
+decoupled decay. Policy selection is saved even when the coefficient is zero.
+The all-problems campaign explicitly keeps selective AdamW, 500 joint epochs,
+StepLR interval 100 and early-stopping patience 150.
+
+All **337 selected tests and 771 subtests passed** across the optimizer,
+decay-policy, epoch-scheduler, training, experiment-configuration, benchmark,
+experiment-run, rollout-configuration, rollout-training,
+transport-configuration, pretraining-configuration and pretraining-module files.
+This includes **20 new tests** in `test_decay_policy.py`. Analytical float64 and
+complex128 answers distinguish Adam's coupled update and nonzero moments from
+AdamW's separate shrinkage. Parameter identity checks cover both policies,
+shared weights and frozen weights. Four deterministic CPU continuations
+reproduce weights, optimizer state, scheduler state and update counts exactly.
+Changing the policy is rejected on checkpoint load.
+
+A real tiny generated FNO experiment verifies the executed Adam/all recipe in
+JSON and checkpoint artifacts, with separate tests for clipping, stopping and
+actual optimizer updates. Other selected tests cover rollout wiring and the
+unchanged transport-pretraining stage. The test catalog validates all 1,189
+documented methods and unique IDs. These checks establish CPU correctness;
+they do not measure accuracy, convergence or GPU performance. No full campaign
+or distributed launch was run for this change.
+
+### Campaign epoch budget — 2026-12-09
+
+The all-problems configuration now requests up to 500 joint epochs, early-stopping
+patience 150 and StepLR with interval 100 and factor 0.5. This preserves five
+learning-rate blocks over the full budget. The unchanged 10% pretraining rule
+resolves to 50 additional epochs for LSNO/LFNO and zero for FNO/SNO. Pretraining
+keeps its constant rate and does not advance the joint scheduler. Patience 150
+allows the first learning-rate reduction before early stopping can end a stalled run.
+
+All **80 tests and 240 subtests passed** across `test_step_scheduler.py`,
+`test_benchmark.py` and `test_pretraining_configuration.py`. ST01l checks the
+configured epoch/decay proportions, BM01ai checks patience in every expanded
+fit, and PC01o checks each model family's resolved pretraining budget. Existing
+scheduler tests verify actual epoch rates, accumulation independence, checkpoint
+resume and the separate pretraining clock. No full 500-epoch campaign or GPU
+performance measurement was run. The suite contained 1,169 test methods at that
+verification.
+
+### Configured Lightning rollout — 2026-12-09
+
+The adapter, JSON loader, data module and both standalone/shared runners now
+connect the differentiable objective to automatic optimization. `training.mode`
+defaults to one_step; rollout requires an explicit positive horizon and defaults
+to per-step activation checkpointing. Joint training uses one sequence per
+training record. Validation stays one-step and determines checkpoint selection;
+transport pretraining still uses every training window and no held-out windows.
+Metadata records each role's sample unit, frame lineage, shape and axes.
+
+All **58 new tests passed**: 25 adapter checks, 13 configuration checks and
+20 slicing/run checks. Analytical updates verify that Lightning differentiates
+the summed objective. Real FNO/SNO/LSNO/LFNO fits and exact CPU checkpoint resume
+pass. Independent calculations reproduce the validation loss from saved models
+on one-step validation windows. Separate tests establish per-step metric scaling,
+train-only pretraining, restoration after failure, saved settings, differently
+labeled plot reductions and rejection of impossible horizons before simulation.
+Actual small Datum generation verifies disjoint 32/12/12 memberships.
+
+Three new distributed tests completed real LFNO pretraining and checkpointed
+joint rollout through both Lightning-owned workers and torchrun on two CPU
+ranks. They verify one global joint update, identical final parameter digests
+and exactly one preparation on rank zero. These checks required local sockets:
+initial sandbox network refusals were rerun successfully with socket access.
+Two existing benchmark distributed regressions also passed after the same
+environment restriction was lifted. No sampler policy or launcher was changed.
+
+In total, **421 distinct tests passed**: 58 new checks and 363 existing
+regressions. The existing checks cover objectives and training, configured
+experiments, pretraining, schedulers, loss plots, benchmark expansion/fitting,
+evaluation and benchmark expansion from both direct and source-rebuilt wheels.
+The adapter group passed 142 tests in 7.36 seconds; configuration passed 13 in
+4.10 seconds; non-distributed wiring passed 17 as part of the 29-test initial
+configuration/run batch. New distributed checks took 28.83 seconds, and the two
+existing benchmark launch checks took 37.54 seconds. Evaluation and installed
+benchmark checks passed nine tests in 21.91 seconds. These are tiny correctness
+fixtures, not training throughput measurements.
+
+The example contains 56 trajectories, one holdout, history ten, horizon 90 and
+batch size four per GPU. At eight ranks this means one joint update per epoch,
+90 optional transport-pretraining updates and 1,080 unique validation windows
+with no padding. Test counts do not establish throughput, memory requirements,
+learning quality or GPU/NCCL correctness at the requested 256-by-256 resolution.
+The complete 1,169-method suite was not run. Each executable case has a unique
+ID and concrete Given/When/Expect/Why documentation in the catalog.
+
+Focused commands from the package directory:
+
+```sh
+PYTHONPATH=src:../datum/src python -B -m pytest -q tests/test_rollout_training.py tests/test_rollout_configuration.py tests/test_rollout_run.py
+PYTHONPATH=src:../datum/src python -B -m pytest -q tests/test_experiment.py tests/test_transport_configuration.py tests/test_loss_curves.py tests/test_benchmark.py tests/test_experiment_run.py tests/test_pretraining_run.py tests/test_benchmark_run.py tests/test_step_scheduler.py tests/test_pretraining_configuration.py
+```
+
+Runtime: Python 3.12.16, PyTorch 2.10.0+cpu, Lightning 2.6.1 and
+neuraloperator 2.0.0. The distributed commands require loopback socket access.
+Automatic resume of an already-started experiment remains unsupported;
+the adapter's checkpoint restoration is tested separately.
+
+### Differentiable rollout objective — 2026-12-09
+
+`OperatorModule.rollout_objective` predicts consecutive frames and feeds each
+prediction into the next fixed-length history without detaching it. It sums
+the existing task, alignment, velocity and total terms over forecast time.
+Per-step nonreentrant activation checkpointing is enabled by default. This
+explicit objective does not change automatic training, pretraining or validation.
+
+All **38 new tests and 56 subtests passed in 4.96 seconds** on CPU. For the
+scalar model `prediction = a * input`, with `a=2`, initial value 1 and three
+zero targets, predictions are `[2,4,8]`, summed MSE is 84, the parameter
+gradient is 228 and the input gradient is 168. These independent derivatives
+prove that later losses propagate through earlier predictions. Separate tests
+establish exact horizon-one equivalence, complete-frame channel updates,
+unchanged predictions when future targets change, and each transport sum.
+
+Checkpointed and ordinary execution produce identical forecasts and objective
+values for FNO, SNO, LSNO, LFNO, U-FNO and IU-LSNO. Parameter gradients agree
+within `rtol=1e-5, atol=1e-7` for float32 FFT and interpolation arithmetic.
+Dropout checks establish exact masks, gradients and final RNG-state parity.
+Forward-call counts prove that the default actually recomputes during backward
+and disabling checkpointing avoids recomputation. Invalid future values fail
+before the first model call; incompatible fields and overflowing sums raise.
+
+All **121 existing objective, training, transport-training and pretraining-module
+tests and 203 subtests passed in 6.00 seconds**. In total, **159 distinct test
+methods passed**. The catalog audit matches all 1,111 methods across 38 files,
+with unique IDs and complete Given/When/Expect/Why descriptions. The full suite,
+GPU/DDP rollout training and long-horizon memory/performance were not tested.
+Scientific role isolation belongs to the sequence tests documented below;
+the objective receives tensors without scientific identities.
+
+From the package directory:
+
+```sh
+PYTHONPATH=src:../datum/src python -B -m pytest -q tests/test_rollout_objective.py tests/test_objective.py tests/test_training.py tests/test_transport_training.py tests/test_pretraining_module.py
+```
+
+Runtime: Python 3.12.16, PyTorch 2.10.0+cpu, Lightning 2.6.1 and
+neuraloperator 2.0.0. Automatic rollout training dispatch and JSON persistence
+of its settings remain a subsequent implementation unit. Existing one-step
+validation and checkpoint selection are unchanged.
+
+### Rollout sequence data — 2026-12-09
+
+`trajectory_rollout` creates one initial history and a required consecutive
+target horizon per selected record, with training-only selection by default.
+It reuses the existing fold, identity and scientific-field checks. The new
+dataset is a standalone API; that implementation unit included no
+differentiable model loop or JSON wiring. Existing one-step validation and
+checkpoint selection stay active.
+
+All **46 new tests and 39 subtests passed in 3.71 seconds** on CPU. Known arrays
+establish chronological channel packing and future-time order independently.
+Changing every future target leaves the initial history identical. Replacing
+validation or test values leaves every training sequence identical. Deliberately
+unreadable fields prove that all-role duplicate, overlap, missing-reference and
+changed-group checks run before payload access, and that unselected roles are
+not read. Same-group fragments produce separate samples; an insufficient record
+raises instead of padding or borrowing another record's observations.
+
+All **107 relevant existing tests passed**: 58 pair tests with 25 subtests in
+3.67 seconds, plus 49 configured experiment/pretraining tests with 31 subtests
+in 10.94 seconds. These include validation-loss checkpoint selection, existing
+one-step sample lineage and train-only pretraining. Three distributed tests
+were deliberately deselected from the latter run. In total, **153 distinct
+test methods passed**. The complete 1,073-method suite and GPU/distributed
+rollout training were not run. All test descriptions and unique IDs were
+audited against the catalog.
+
+From the package directory:
+
+```sh
+PYTHONPATH=src:../datum/src python -B -m pytest -q tests/test_trajectory_rollout.py tests/test_trajectory_pairs.py tests/test_experiment_run.py tests/test_pretraining_run.py -k 'not distributed'
+```
+
+The runtime was Python 3.12.16, PyTorch 2.10.0+cpu, Lightning 2.6.1 and
+neuraloperator 2.0.0. Separation is guaranteed for declared record/group
+identities; the slicer cannot detect undisclosed relatives or identical content
+assigned unrelated IDs. Datum's preparation loader separately verifies all
+saved arrays before this API selects fields.
+
+### Epoch StepLR — 2026-12-09
+
+The optional step scheduler is implemented with an explicit positive integer
+`step_size` and `gamma=0.5` by default. It advances after each joint-training
+epoch and never consumes validation loss. The all-problems example uses period
+20 for 100 joint epochs. Transport pretraining retains a constant rate and
+starts a new scheduler when joint training begins.
+
+All **20 new tests passed in 5.49 seconds**. Real Lightning fits produced the
+independent expected epoch-start rates `[0.1, 0.1, 0.05, 0.05, 0.025]` for period
+two. The same sequence held without validation and with gradient accumulation.
+Resuming after two epochs matched five uninterrupted epochs exactly in weights,
+optimizer state, scheduler state, global steps and rate history, using both
+validation-end and train-epoch-end checkpoints, plus a train-only checkpoint.
+An actual generated LFNO run logged transport rates `[0.005, 0.005]` and joint
+rates `[0.005, 0.005, 0.0025]` across its two stages.
+
+All **182 relevant existing checks passed**: optimizer settings 28, training
+48 and experiment configuration 40 in 5.20 seconds; benchmark configuration 45
+and transport configuration 21 in 14.36 seconds. This includes the existing
+plateau checkpoint-resume checks. The new StepLR branch does not enter the
+plateau pending-observation replay. In total, **202 distinct tests passed**
+for this change. All were CPU checks; multi-GPU StepLR was not exercised.
+The complete 1,027-method suite was not rerun. Test descriptions and unique IDs
+were audited against the catalog.
+
+From the package directory:
+
+```sh
+PYTHONPATH=src:../datum/src python -B -m pytest -q tests/test_step_scheduler.py tests/test_optimizer_settings.py tests/test_training.py tests/test_experiment.py tests/test_benchmark.py tests/test_transport_configuration.py
+```
+
+The runtime was Python 3.12.16, PyTorch 2.10.0+cpu, Lightning 2.6.1 and
+neuraloperator 2.0.0. Full experiment restart/resume remains a separate workflow;
+these continuation tests use `Trainer.fit(..., ckpt_path=...)` directly.
+
+
+### Transport-only pretraining and history-ten defaults — 2026-12-09
+
+The new model transport API passed **13** focused tests and **73** existing
+LSNO/LFNO regression tests. The dedicated pretraining adapter passed **30**
+checks, including a real CPU fit and independently calculated objective
+`4 + 0.001 * 51 = 4.051`. These prove a unit field coefficient, the declared
+velocity reduction, predictor-only Adam and unchanged correction state.
+
+Configuration/default, pairing, benchmark and loss-plot checks passed **185**
+tests: 15 pretraining configuration, 40 existing configuration, 58 pairing,
+45 benchmark and 27 loss-curve methods. The supplied campaign now expands to
+300 fits with history ten. The obsolete sampler-padding rejection was replaced
+by acceptance of the user's padding policy: 900 validation pairs become 904
+visits at eight ranks. No divisibility gate was introduced.
+
+All **20** new end-to-end tests passed. Seventeen CPU checks completed in
+1.740 seconds using actual two-stage LSNO/LFNO and benchmark fits. Three
+checks completed in 23.202 seconds under both explicit Lightning-owned workers
+and external torchrun, each using two CPU ranks. The tests establish one
+rank-zero preparation, train-only pretraining lineage, every valid ten-frame
+window, unchanged pretrained core, predictor updates, a fresh joint optimizer,
+separate metrics/checkpoints/plots, zero-epoch skip, failure-state restoration
+and synchronized final parameters. Local loopback sockets were allowed for
+the distributed verification. No GPU or physical multi-node result is claimed.
+
+Existing experiment, configured-transport and benchmark-run regression suites
+also passed all **73** checks. The two launch regressions completed in 38.05
+seconds with local sockets enabled. The shared child-process test harness now
+adds both package source roots explicitly, so these checks work without an
+installed Datum distribution. The first sandbox run was blocked from opening
+a socket; the permitted rerun passed.
+
+Another **155** existing U/IU, module-boundary, training, transport-loss, storage
+and evaluation tests passed in 19.69 seconds. Five installed-wheel/source-rebuild
+checks passed in 22.826 seconds, covering configured training, optional dependency
+metadata, shipped examples and history-ten expansion. In total, **554 distinct
+methods passed for this change**, including all 85 new tests. The full 1,007-method
+suite was not rerun. Environment: Python 3.12.16, PyTorch 2.10.0+cpu,
+Lightning 2.6.1 and neuraloperator 2.0.0. Automatic pipeline resume and eight-GPU
+execution remain outside this verification.
+
+Focused commands from the package directory (Datum must be importable):
+
+```sh
+PYTHONPATH=src:../datum/src python -B -m pytest -q tests/test_transport_model.py tests/test_pretraining_module.py tests/test_pretraining_configuration.py
+PYTHONPATH=src:../datum/src python -B -m pytest -q tests/test_pretraining_run.py
+```
+
+The catalog audit matches all 1,007 executable test methods, with unique IDs
+and concrete Given/When/Expect/Why descriptions. Recorded older campaign counts
+below describe their historical configurations, not the current example.
+
 
 The case-index checks BM01ag–BM01ai, BM04f and BM04i passed on CPU. They
 cover all 15 case indices, invalid selections, batch size and patience, a

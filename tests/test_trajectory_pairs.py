@@ -66,6 +66,7 @@ class PairFixture(unittest.TestCase):
         return tuple(record if old.record_id == record.record_id else old for old in self.records)
 
     def pairs(self, *, records=None, fold=None, **options):
+        options.setdefault("history", 1)
         return trajectory_pairs(
             self.records if records is None else records,
             self.fold if fold is None else fold,
@@ -74,12 +75,30 @@ class PairFixture(unittest.TestCase):
 
 
 class TrajectoryPairTests(PairFixture):
+    def test_default_history_uses_ten_input_frames(self):
+        """This test aims to verify that trajectory_pairs defaults to ten-frame input histories.
+
+        Test ID: TP01ad
+        Given: Four twelve-frame trajectories with two physical channels per frame.
+        When: Construct datasets without supplying history and inspect the first training pair.
+        Expect: Four training pairs; the first packs frames zero through nine into twenty channels and targets frame ten.
+        Why: The public slicer and experiment configuration must use the same default temporal context.
+        """
+        records = tuple(scientific_record(record.record_id, frames=12) for record in self.records)
+        datasets, description = trajectory_pairs(records, self.fold, field="state")
+        self.assertEqual(description["history"], 10)
+        self.assertEqual(len(datasets["train"]), 4)
+        inputs, target = datasets["train"][0]
+        self.assertEqual(inputs.shape, (20, 2, 3))
+        self.assertEqual(target[0, 0, 0].item(), 120)
+        self.assertEqual(datasets["train"].sample_info(0)["input_frames"], list(range(10)))
+
     def test_single_frame_values_follow_saved_record_and_time_order(self):
         """This test aims to verify that trajectory_pairs returns every adjacent frame in saved role order.
 
         Test ID: TP01a
         Given: Four-frame trajectories in catalog order c,a,d,b and training order b,a.
-        When: Build the default history-one datasets.
+        When: Explicitly build history-one datasets.
         Expect: Six training pairs, with b's 0-to-1, 1-to-2 and 2-to-3 pairs before a's pairs.
         Why: Sorting catalog entries or skipping an endpoint would change the training examples.
         """

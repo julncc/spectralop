@@ -1,4 +1,4 @@
-"""Adam, selective AdamW decay and optional validation-loss plateau scheduling."""
+"""Adam/AdamW with explicit decay groups and optional epoch/plateau scheduling."""
 
 from copy import deepcopy
 
@@ -18,11 +18,10 @@ def _options(values, allowed, label):
     return deepcopy(values)
 
 
-def _scheduler_config(options, learning_rate):
+def _plateau_config(options, learning_rate):
+    """Validate validation-loss reductions with an explicit minimum rate."""
     options = _options(options, ("name", "factor", "patience", "min_lr"), "scheduler")
     options = {"factor": 0.5, "patience": 20, "min_lr": 1e-6, **options}
-    if options.get("name") != "plateau":
-        raise ValueError("scheduler.name must be plateau")
     options["factor"] = _finite_number(
         options["factor"], "scheduler.factor", positive=True
     )
@@ -37,34 +36,72 @@ def _scheduler_config(options, learning_rate):
     return options
 
 
+def _step_config(options):
+    """Require an explicit epoch interval and a finite multiplicative decay."""
+    options = _options(options, ("name", "step_size", "gamma"), "scheduler")
+    if "step_size" not in options:
+        raise ValueError("scheduler.step_size is required for step scheduling")
+    _check_integer(options["step_size"], "scheduler.step_size")
+    options["gamma"] = _finite_number(
+        options.get("gamma", 0.5), "scheduler.gamma", positive=True,
+    )
+    if options["gamma"] >= 1:
+        raise ValueError("scheduler.gamma must be less than one")
+    return options
+
+
+def _scheduler_config(options, learning_rate):
+    """Select one scheduling policy without mixing its numerical controls."""
+    if not isinstance(options, dict):
+        raise TypeError("scheduler must be a dictionary")
+    if options.get("name") == "step":
+        return _step_config(options)
+    if options.get("name") == "plateau":
+        return _plateau_config(options, learning_rate)
+    raise ValueError("scheduler.name must be step or plateau")
+
+
 def optimizer_config(options=None):
     """Validate and copy Adam/AdamW settings, filling explicit defaults.
 
-    AdamW defaults to learning rate 1e-3 and weight decay zero. Adam accepts no
-    weight_decay setting. An optional scheduler dictionary must name ``plateau``;
-    it defaults to factor 0.5, patience 20 and minimum learning rate 1e-6.
+    Defaults are AdamW, learning rate 1e-3 and weight decay zero. Both optimizers
+    accept a finite nonnegative weight_decay. Adam adds decay to the gradient
+    before updating its moments; AdamW applies decay separately from the gradient.
+    decay_policy selects ``all`` trainable parameters or ``selective`` decay,
+    which exempts biases, normalization parameters and scalars/vectors.
+    Adam defaults to ``all``; AdamW defaults to ``selective``. Zero weight_decay
+    disables regularization under either policy. Resolved settings record the
+    policy even when decay is zero.
+
+    An optional scheduler dictionary names ``step`` or ``plateau``.
+    Step scheduling requires a positive integer step_size measured
+    in completed joint-training epochs; gamma defaults to 0.5 and must lie
+    strictly between zero and one. Its interval is independent of the epoch
+    budget and is never rescaled implicitly. Plateau defaults to factor 0.5,
+    patience 20 and minimum learning rate 1e-6. Omission disables scheduling.
     Gradient clipping and accumulation belong to the Lightning Trainer.
     """
     options = {} if options is None else options
     options = _options(
-        options, ("name", "lr", "weight_decay", "scheduler"), "optimizer"
+        options, ("name", "lr", "weight_decay", "decay_policy", "scheduler"), "optimizer"
     )
     options = {"name": "adamw", "lr": 1e-3, **options}
     if options["name"] not in ("adam", "adamw"):
         raise ValueError("optimizer.name must be adam or adamw")
     options["lr"] = _finite_number(options["lr"], "optimizer.lr", positive=True)
-    if options["name"] == "adamw":
-        options["weight_decay"] = _finite_number(
-            options.get("weight_decay", 0.0), "optimizer.weight_decay", positive=False
-        )
-    elif "weight_decay" in options:
-        raise ValueError("optimizer.weight_decay requires optimizer.name='adamw'")
+    options["weight_decay"] = _finite_number(
+        options.get("weight_decay", 0.0), "optimizer.weight_decay", positive=False
+    )
+    default_policy = "all" if options["name"] == "adam" else "selective"
+    options["decay_policy"] = options.get("decay_policy", default_policy)
+    if options["decay_policy"] not in ("all", "selective"):
+        raise ValueError("optimizer.decay_policy must be all or selective")
     if "scheduler" in options:
         options["scheduler"] = _scheduler_config(options["scheduler"], options["lr"])
     return options
 
 
-def _decay_groups(model, weight_decay):
+def _selective_decay_groups(model, weight_decay):
     """Exclude biases, normalization parameters and scalar/vector gates from decay."""
     norm_types = (
         nn.LayerNorm,
@@ -100,27 +137,39 @@ def _decay_groups(model, weight_decay):
 
 
 def _build_optimizer(model, options):
-    if options["name"] == "adam":
+    """Apply the selected grouping independently of the optimizer's decay rule."""
+    if options["decay_policy"] == "all":
         parameters = [
             parameter for parameter in model.parameters() if parameter.requires_grad
         ]
-        if not parameters:
-            raise ValueError("model must have at least one trainable parameter")
-        return torch.optim.Adam(parameters, lr=options["lr"])
-    groups = _decay_groups(model, options["weight_decay"])
+        groups = []
+        if parameters:
+            groups.append({"params": parameters, "weight_decay": options["weight_decay"]})
+    else:
+        groups = _selective_decay_groups(model, options["weight_decay"])
     if not groups:
         raise ValueError("model must have at least one trainable parameter")
-    return torch.optim.AdamW(groups, lr=options["lr"], weight_decay=0.0)
+    optimizer = torch.optim.Adam if options["name"] == "adam" else torch.optim.AdamW
+    return optimizer(groups, lr=options["lr"], weight_decay=0.0)
 
 
 def configure_optimizer(model, options=None):
     """Build an optimizer or Lightning optimizer/scheduler dictionary for model.
 
-    Each unique trainable parameter is registered once. AdamW decay applies to
-    matrix/kernel weights, including complex Fourier weights, but excludes
-    normalization parameters, bias-named parameters and rank-zero/rank-one gates.
+    Each unique trainable parameter is registered once; frozen parameters are
+    excluded. ``all`` applies weight_decay to every such parameter. ``selective``
+    applies it to matrix/kernel weights, including complex Fourier weights, but
+    exempts normalization parameters, names ending in bias and scalars/vectors.
+    Group selection is independent of the optimizer: Adam uses coupled L2 decay,
+    while AdamW uses decoupled weight decay. A parameter without a gradient is
+    skipped by either optimizer, including its decay update.
     Plateau scheduling monitors ``val_loss`` with absolute threshold zero.
     The caller must run validation and preserve pending observations on resume.
+    StepLR needs no validation metric: after each step_size completed epochs,
+    multiply all group rates by gamma. For zero-based training epoch e, its
+    rate is initial_lr * gamma**floor(e / step_size). Lightning steps once per
+    epoch, independently of batch count or gradient accumulation, and restores
+    scheduler progress from checkpoints. There is no minimum rate for StepLR.
     """
     if not isinstance(model, nn.Module):
         raise TypeError("model must be a PyTorch nn.Module")
@@ -129,6 +178,14 @@ def configure_optimizer(model, options=None):
     if "scheduler" not in options:
         return optimizer
     settings = options["scheduler"]
+    if settings["name"] == "step":
+        scheduler = torch.optim.lr_scheduler.StepLR(
+            optimizer, step_size=settings["step_size"], gamma=settings["gamma"],
+        )
+        return {
+            "optimizer": optimizer,
+            "lr_scheduler": {"scheduler": scheduler, "interval": "epoch", "frequency": 1},
+        }
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimizer,
         mode="min",

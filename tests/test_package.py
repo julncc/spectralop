@@ -107,7 +107,7 @@ options = dict(in_channels=2, out_channels=1, hidden_channels=4,
 torch.manual_seed(17)
 actual = {factory}(**options)
 torch.manual_seed(17)
-expected = FNO(**options, norm='instance_norm')
+expected = FNO(**options, norm=None, lifting_channel_ratio=0)
 x = torch.arange(2*8*9, dtype=torch.float32).reshape(1, 2, 8, 9) / 100
 torch.testing.assert_close(actual(x), expected(x), rtol=0, atol=0)
 """,
@@ -177,7 +177,7 @@ options = dict(in_channels=2, out_channels=1, hidden_channels=4, n_layers=2)
 torch.manual_seed(17)
 actual = build_sno(**options, size=(8, 9), shears=(1, 2))
 torch.manual_seed(17)
-expected = FNO(**options, n_modes=(8, 9), norm='instance_norm',
+expected = FNO(**options, n_modes=(8, 9), norm=None, lifting_channel_ratio=0,
                conv_module=partial(SNOConv2d, size=(8, 9), shears=(1, 2)))
 x = torch.arange(2*8*9, dtype=torch.float32).reshape(1, 2, 8, 9) / 100
 torch.testing.assert_close(actual(x), expected(x), rtol=0, atol=0)
@@ -214,7 +214,7 @@ torch.testing.assert_close(actual, torch.roll(field, -1, -1), rtol=0, atol=2e-12
 
         Test ID: P01a
         Given: A wheel built from the package, installed outside the checkout, and an index-coded 8x9 input.
-        When: Construct spectralop.models.backbone.build_operator and native instance-normalized FNO with seed 17 and identical dimensions.
+        When: Construct spectralop.models.backbone.build_operator and native FNO with one affine lift and no normalization, using seed 17 and identical dimensions.
         Expect: Their outputs are exactly equal when importing only the installed package.
         Why: Source-tree tests cannot detect a wheel missing the public implementation or packaging stale code.
         """
@@ -225,7 +225,7 @@ torch.testing.assert_close(actual, torch.roll(field, -1, -1), rtol=0, atol=2e-12
 
         Test ID: P01b
         Given: The source archive unpacked outside the checkout and rebuilt into an installed wheel.
-        When: Compare spectralop.models.backbone.build_operator and native instance-normalized FNO with identical seed, dimensions and an 8x9 input.
+        When: Compare spectralop.models.backbone.build_operator and native FNO with one affine lift and no normalization, using identical seed, dimensions and an 8x9 input.
         Expect: Their outputs are exactly equal using the rebuilt installation.
         Why: A working direct wheel does not prove the source archive contains everything needed to rebuild it.
         """
@@ -262,7 +262,7 @@ torch.testing.assert_close(actual, torch.roll(field, -1, -1), rtol=0, atol=2e-12
 
         Test ID: P02a
         Given: A wheel installed outside the checkout and an index-coded 8x9 input.
-        When: Construct build_fno and native instance-normalized FNO with seed 17 and identical dimensions.
+        When: Construct build_fno and native FNO with one affine lift and no normalization, using seed 17 and identical dimensions.
         Expect: Their outputs are exactly equal using spectralop.models.fno from the installation.
         Why: The model module must be included in the wheel and retain its numerical behavior.
         """
@@ -278,7 +278,7 @@ torch.testing.assert_close(actual, torch.roll(field, -1, -1), rtol=0, atol=2e-12
 
         Test ID: P02b
         Given: The source archive rebuilt into a wheel and installed outside the checkout.
-        When: Compare build_fno and native instance-normalized FNO with seed 17 and an index-coded 8x9 input.
+        When: Compare build_fno and native FNO with one affine lift and no normalization, using seed 17 and an index-coded 8x9 input.
         Expect: Their outputs are exactly equal using spectralop.models.fno from the rebuilt installation.
         Why: A source release must contain the model module and its dependencies so rebuilding preserves behavior.
         """
@@ -338,7 +338,7 @@ torch.testing.assert_close(actual, torch.roll(field, -1, -1), rtol=0, atol=2e-12
 
         Test ID: P04c
         Given: A directly built wheel, two equally seeded models with SNO layers and an 8x9 input.
-        When: Compare build_sno with native FNO configured with the same SNO factory and instance normalization.
+        When: Compare build_sno with native FNO configured with the same SNO factory, one affine lift and no normalization.
         Expect: Predictions are exactly equal using the installed package.
         Why: Packaging must preserve the complete public SNO model construction, not just the standalone layer.
         """
@@ -349,7 +349,7 @@ torch.testing.assert_close(actual, torch.roll(field, -1, -1), rtol=0, atol=2e-12
 
         Test ID: P04d
         Given: A source-rebuilt installation, two equally seeded SNO models and an 8x9 input.
-        When: Compare build_sno with native FNO configured with the same SNO factory and instance normalization.
+        When: Compare build_sno with native FNO configured with the same SNO factory, one affine lift and no normalization.
         Expect: Predictions are exactly equal using the rebuilt package.
         Why: Rebuilding a source release must retain the public model factory and its integration settings.
         """
@@ -871,7 +871,7 @@ assert metadata["data"]["sample_counts"] == {{"train": 2, "val": 2}}
         Test ID: P13a
         Given: A direct wheel and a source-rebuilt wheel installed outside the checkout.
         When: Import each installed benchmark module and expand all_problems.json.
-        Expect: Each installation resolves 600 runs sharing fifteen problem preparations.
+        Expect: Each installation resolves 60 runs sharing fifteen problem preparations with ten-frame histories.
         Why: The training entry point and its internal composition imports must survive packaging.
         """
         for index, wheel in enumerate((self.wheel, self.rebuilt_wheel)):
@@ -885,8 +885,9 @@ sys.path.insert(0, {str(site)!r})
 from spectralop.training import benchmark
 assert Path(benchmark.__file__).is_relative_to(Path({str(site)!r}))
 runs = benchmark.expand_benchmark({str(ROOT / 'examples' / 'all_problems.json')!r})
-assert len(runs) == 600
+assert len(runs) == 60
 assert len({{run['data']['path'] for run in runs}}) == 15
+assert all(run['data']['history'] == 10 for run in runs)
 """,
                     self.directory,
                 )

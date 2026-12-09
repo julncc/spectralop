@@ -33,8 +33,9 @@ def build_fno(
     of the pinned backend's inverse-shift behavior; width may be odd. The model
     accepts model(x) without output resizing. Keep its parameters in float32.
 
-    Use native SpectralConv layers with grid coordinates on [0,1)^2, two-layer
-    lifting and projection of hidden width 2*hidden_channels, GELU, instance
+    Use native SpectralConv layers with grid coordinates on [0,1)^2, one biased
+    linear lifting without activation, and two-layer projection with intermediate
+    width 2*hidden_channels and GELU. Hidden blocks use GELU, no hidden
     normalization, a linear spectral skip and a soft-gated channel MLP with
     expansion 0.5. Padding, dropout, resolution scaling, factorization and
     preactivation are disabled. Construction uses the current PyTorch RNG and does
