@@ -1,6 +1,6 @@
 # Correctness tests
 
-The suite has 1,377 test methods across 52 files. Each describes one observable behavior with a
+The suite has 1,382 test methods across 52 files. Each describes one observable behavior with a
 concrete Given / When / Expect / Why rationale. Parameter tables vary inputs
 for the same rule. Spectral tolerances reflect float32 FFT roundoff; transport
 tolerances account for interpolation arithmetic in the tested dtype. Native
@@ -33,7 +33,7 @@ environment.
 | `test_rollout_validation.py` | 25 | Independent validation mode/horizon, analytical recursive means, predicted-only feedback, no gradient graph, transport terms, finite means despite overflowing sums, ranking reversal and saved-protocol guards |
 | `test_rollout_validation_data.py` | 25 | Independent configuration, early frame-budget checks, exact 32/16/16 campaign roles and frames 10–39 at times 0.10–0.39, initial validation history, fixed origins, group separation, unselected test fields and role-specific metadata |
 | `test_rollout_validation_run.py` | 15 | Real FNO/LFNO fits, independently recomputed saved rollout scores, train-only pretraining, held-out field isolation, checkpoint/early-stop/plateau consumers and two-rank validation aggregation |
-| `test_rollout_configuration.py` | 13 | Strict mode/horizon/checkpoint settings, portable replay, relative-L2 JSON/plots, exact 32/16/16 campaign roles and refusal of impossible horizons before generation |
+| `test_rollout_configuration.py` | 17 | Strict rollout settings, portable replay, relative-L2 JSON/plots, four disjoint 32/16/16 campaign folds, once-per-role rotation, published fold selection and early horizon guards |
 | `test_rollout_run.py` | 20 | Role-specific datasets and provenance, real standalone/shared fits, train-only one-step pretraining, validation-based checkpoint selection, saved metrics and two distributed launch paths |
 | `test_transport_configuration.py` | 21 | Model-specific JSON defaults, explicit overrides, invalid settings, shared benchmark ownership, portable replay and real saved LSNO/LFNO objectives |
 | `test_transport_model.py` | 13 | Shared transport-only computation, core bypass and state preservation, history input, gradients and explicit mapping/input contracts |
@@ -53,7 +53,7 @@ environment.
 | `test_prediction_inspection_run.py` | 10 | Real standalone and benchmark PNG/GIF exports, independent best-checkpoint forecasts, role horizons, test-field exclusion, completion failures and two-rank publication |
 | `test_execution_settings.py` | 43 | Node/device selection, CUDA visibility, automatic and explicit environments, rank consistency, cyclic Slurm placement and failure before generation |
 | `test_experiment_distributed.py` | 15 | Real local and torchrun CLI launches, simulated node ranks, rank-zero generation, execution metadata, exact validation means and launch mismatch refusal |
-| `test_benchmark.py` | 45 | Complete case/model/history/fold expansion, explicit shared shearlet schedule, numerical recipe and model construction, shared preparation, saved fold rotation and refusal of mismatched data/settings |
+| `test_benchmark.py` | 46 | All 240 case/model/history/fold configurations with relative L2, explicit shared shearlet schedule, numerical recipes and models, shared preparation, fold rotation and mismatched-data refusal |
 | `test_benchmark_run.py` | 20 | Sixteen real scalar/wave fits, shared folds, pair isolation, checkpoint relocation, saved losses/plots, worker isolation and local/external two-rank launches |
 | `test_rollout.py` | 7 | Multichannel autoregressive feedback, inference mode, nonfinite forecasts, Euclidean and absolute errors, windowed SSIM and degenerate references |
 | `test_rollout_plots.py` | 3 | Numerical fields and signed errors on shared scales, grid orientation, PNG snapshots and GIF frame timing |
@@ -148,7 +148,7 @@ environment.
 | RLT03 | 3 | Analytical actual update, trajectory-weighted epoch metrics and four-family Lightning fits |
 | RLT04 | 6 | Saved rollout settings, exact resumed state and rejection of changed or missing recipe settings |
 | RLC01 | 10 | Explicit/default configuration, invalid mode/horizon/checkpoint settings, portable replay and relative-L2 configuration/plot values |
-| RLC02 | 3 | Campaign rollout/batch settings, actual disjoint 32/12/12 saved groups and pre-generation horizon bounds |
+| RLC02 | 7 | Campaign rollout settings, four saved 32/16/16 folds, within-fold group separation, once-per-role test/validation rotation, published fold indices and pre-generation horizon bounds |
 | RLR01 | 6 | Train sequence versus validation window semantics, test exclusion, held-out independence, group conflicts and cross-role field consistency |
 | RLR02 | 8 | Real update counts, role-specific provenance, exact saved identities, sum/mean CSV components, independent validation selection, pretraining and replay artifacts |
 | RLR03 | 2 | Stage-mode restoration after failure and impossible forecast rejection before generation |
@@ -184,7 +184,7 @@ environment.
 | EX04 | 43 | Hardware-independent parsing, runtime GPU selection, node counts, launcher/environment policy and external rank checks |
 | ED01 | 7 | Rank-zero generation, two-rank fitting, unique-pair validation scores and padding rejection |
 | ED02 | 8 | Explicit Lightning environment, actual torchrun, simulated nodes, execution metadata, once-only generation and pre-generation launch mismatch refusal |
-| BM01 | 35 | Zero-based case selection, batch size and patience, all 300 requested configurations, explicit SNO/LSNO shear schedule, actual recipe sampling and model construction, channel/residual contracts, independent settings and pre-generation validation |
+| BM01 | 36 | Zero-based case selection, batch size and patience, all 240 requested relative-L2 configurations, explicit shear schedule, actual sampling/model construction, channel/residual contracts and pre-generation guards |
 | BM02 | 10 | Once-per-case generation, disjoint 30/10/10 roles, validation and test coverage over five folds, portable settings, verified reuse and refusal of changed/corrupt shared data |
 | BM03 | 11 | All model/history scalar/wave fits, actual updates, shared scientific files and memberships, pair lineage, metrics/plots and relocation without prediction changes |
 | BM04 | 9 | Shared output roots for case array tasks, explicit worker subprocesses, failure propagation, preparation-only operation, coordinator guards, dry-run and actual local/torchrun two-rank fits |
@@ -733,6 +733,51 @@ derivatives and native integration are tested; successful training on a PDE
 dataset remains a separate empirical question.
 
 ## Recorded verification
+
+### Relative-L2 group K-fold campaign — 2026-12-09
+
+All **146 focused tests and 1,112 subtests passed**:
+
+- Benchmark expansion/preparation: 46 tests and 694 subtests in 12.08 seconds.
+- Rollout configuration, saved-role validation, transport settings, pretraining
+  settings and scheduler regressions: 98 tests and 416 subtests in 12.71 seconds.
+- Source-archive example inclusion and installed benchmark expansion from direct
+  and rebuilt wheels: 2 tests and 2 subtests in 11.82 seconds.
+
+The campaign explicitly selects relative L2 and four seeded group K-fold
+partitions. The new objective check inspects every expanded fit. Saved-fold
+tests generate 64 tiny diffusion trajectories using the campaign's actual split
+request, then independently check 32/16/16 counts in every fold, empty role
+intersections, once-per-group test and validation membership across folds, and
+the fold index in each published worker configuration. The validation sampler
+test uses the resulting partition sizes to establish two unique trajectories
+per rank with eight ranks. Generic holdout tests retain explicit holdout
+fixtures so both supported policies remain covered.
+
+An actual CLI `--dry-run` resolves 240 fits over 15 cases, folds 0–3, loss
+`relative_l2` throughout, and the new `runs/all-problems-rollout-kfold/` root.
+No full campaign or GPU training was run. Existing saved holdout data and fits
+are unchanged; mismatched preparation/configuration settings remain errors.
+The catalog audit covers 1,382 documented methods with unique IDs in 52 files.
+
+Run the focused checks from the workspace root:
+
+```sh
+PYTHONPATH=spectralop/src:datum/src MPLCONFIGDIR=/tmp/spectralop-review-mpl \
+OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m pytest -q \
+  spectralop/tests/test_benchmark.py spectralop/tests/test_rollout_configuration.py \
+  spectralop/tests/test_rollout_validation_data.py \
+  spectralop/tests/test_transport_configuration.py \
+  spectralop/tests/test_pretraining_configuration.py \
+  spectralop/tests/test_step_scheduler.py \
+  -o cache_dir=/tmp/spectralop-review-pytest-cache --tb=short
+
+PYTHONPATH=spectralop/src:datum/src MPLCONFIGDIR=/tmp/spectralop-review-mpl \
+OMP_NUM_THREADS=1 /tmp/spectralop-review-env/bin/python -B -m pytest -q \
+  spectralop/tests/test_package.py \
+  -k 'installed_benchmark_expands_the_complete_matrix or source_archive_contains_experiment_example' \
+  -o cache_dir=/tmp/spectralop-review-pytest-cache --tb=short
+```
 
 ### Post-fit train and validation prediction plots — 2026-12-09
 

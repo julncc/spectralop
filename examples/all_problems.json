@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "output_dir": "../runs/all-problems-rollout",
+  "output_dir": "../runs/all-problems-rollout-kfold",
   "seed": 17,
   "data": {
     "n_records": 64,
@@ -13,11 +13,8 @@
       "dtype": "float32"
     },
     "split": {
-      "policy": "repeated_holdout",
-      "n_repeats": 1,
-      "n_val_groups": 16,
-      "n_test_groups": 16,
-      "test_policy": "fixed",
+      "policy": "group_kfold",
+      "n_splits": 4,
       "seed": 43
     },
     "workers": 4
@@ -91,7 +88,7 @@
     }
   },
   "training": {
-    "loss": "mse",
+    "loss": "relative_l2",
     "optimizer": {
       "name": "adamw",
       "lr": 0.001,

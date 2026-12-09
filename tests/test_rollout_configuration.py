@@ -170,33 +170,6 @@ class RolloutConfigurationTests(unittest.TestCase):
                           r["training"]["checkpoint_steps"], r["loader"]["batch_size"]) for r in runs},
                          {("rollout", 30, True, 4)})
 
-    def test_prepared_campaign_has_exact_disjoint_role_counts(self):
-        """This test aims to verify that the campaign saves disjoint 32/16/16 whole-trajectory roles.
-
-        Test ID: RLC02b
-        Given: The example's 64-record holdout, reduced to one small diffusion case for runtime.
-        When: Prepare its actual Datum arrays and reload the saved fold.
-        Expect: Exactly 32 train, 16 validation and 16 test groups with pairwise empty intersections.
-        Why: Batch arithmetic must not be achieved by assigning related data to different roles.
-        """
-        config = json.loads(EXAMPLE.read_text())
-        config["output_dir"] = str(self.root / "campaign")
-        config["data"]["workers"] = 1
-        config["data"]["parameters"].update(N=8, T=4)
-        config["histories"] = [1]
-        config["training"]["horizon"] = 3
-        config["training"]["validation_horizon"] = 3
-        config["models"] = {"fno": {"hidden_channels": 4, "n_layers": 1, "n_modes": [2, 2]}}
-        config["cases"] = [{"name": "diffusion", "problem": "controlled_diffusion", "channels": 1, "parameters": {"ic_max_mode": 2}}]
-        path = self.root / "campaign.json"
-        path.write_text(json.dumps(config))
-        runs = expand_benchmark(path)
-        prepare_benchmark(runs)
-        _, plan = load_prepared(runs[0]["data"]["path"])
-        groups = [{ref.group_id for ref in getattr(plan.folds[0], role)} for role in ("train", "val", "test")]
-        self.assertEqual([len(group) for group in groups], [32, 16, 16])
-        self.assertFalse(groups[0] & groups[1] or groups[0] & groups[2] or groups[1] & groups[2])
-
     def test_campaign_rejects_forecast_beyond_declared_frames(self):
         """This test aims to verify that benchmark expansion rejects an impossible rollout before generation.
 
@@ -212,6 +185,102 @@ class RolloutConfigurationTests(unittest.TestCase):
         path.write_text(json.dumps(config))
         with self.assertRaisesRegex(ValueError, "at least 101 frames"):
             expand_benchmark(path)
+
+
+class PreparedCampaignFoldTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory(prefix="spectralop-campaign-folds-")
+        cls.addClassCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        config = json.loads(EXAMPLE.read_text())
+        config["output_dir"] = str(root / "campaign")
+        config["data"]["workers"] = 1
+        config["data"]["parameters"].update(N=8, T=4)
+        config["histories"] = [1]
+        config["training"]["horizon"] = 3
+        config["training"]["validation_horizon"] = 3
+        config["models"] = {"fno": {"hidden_channels": 4, "n_layers": 1, "n_modes": [2, 2]}}
+        config["cases"] = [{
+            "name": "diffusion", "problem": "controlled_diffusion", "channels": 1,
+            "parameters": {"ic_max_mode": 2},
+        }]
+        path = root / "campaign.json"
+        path.write_text(json.dumps(config))
+        cls.runs = expand_benchmark(path)
+        prepare_benchmark(cls.runs)
+        cls.records, cls.plan = load_prepared(cls.runs[0]["data"]["path"])
+
+    def test_prepared_campaign_has_exact_role_counts_in_every_fold(self):
+        """This test aims to verify that the campaign saves 32/16/16 whole-trajectory roles in all four folds.
+
+        Test ID: RLC02b
+        Given: The example's 64-record group K-fold configuration, reduced to one small diffusion case.
+        When: Prepare its actual Datum arrays and reload every saved fold.
+        Expect: Four folds, each with 32 training, 16 validation and 16 test groups.
+        Why: Every fit needs the declared population sizes, not only the fit using fold zero.
+        """
+        self.assertEqual(len(self.plan.folds), 4)
+        for fold in self.plan.folds:
+            with self.subTest(fold=fold.index):
+                counts = [len({ref.group_id for ref in getattr(fold, role)})
+                          for role in ("train", "val", "test")]
+                self.assertEqual(counts, [32, 16, 16])
+
+    def test_prepared_campaign_roles_are_disjoint_in_every_fold(self):
+        """This test aims to verify that each saved campaign fold separates scientific groups between roles.
+
+        Test ID: RLC02d
+        Given: Four saved folds over the campaign's 64 trajectories.
+        When: Compare training, validation and test group sets within each fold.
+        Expect: Every pair of role sets has an empty intersection.
+        Why: Frames from a training trajectory must never enter that fit's validation or test set.
+        """
+        for fold in self.plan.folds:
+            with self.subTest(fold=fold.index):
+                train, val, test = [{ref.group_id for ref in getattr(fold, role)}
+                                    for role in ("train", "val", "test")]
+                self.assertTrue(train.isdisjoint(val) and train.isdisjoint(test) and val.isdisjoint(test))
+
+    def test_prepared_campaign_tests_each_group_once(self):
+        """This test aims to verify that the campaign rotates every scientific group through test exactly once.
+
+        Test ID: RLC02e
+        Given: The prepared four-fold campaign and its complete scientific catalog.
+        When: Collect test group memberships across all saved folds.
+        Expect: Each of the 64 catalog group IDs occurs exactly once.
+        Why: Repeating a fixed holdout would leave most trajectories without an out-of-training forecast.
+        """
+        tested = [ref.group_id for fold in self.plan.folds for ref in fold.test]
+        self.assertCountEqual(tested, {record.group_id for record in self.records})
+
+    def test_prepared_campaign_validates_each_group_once(self):
+        """This test aims to verify that the campaign rotates every scientific group through validation exactly once.
+
+        Test ID: RLC02f
+        Given: The prepared four-fold campaign and its complete scientific catalog.
+        When: Collect validation group memberships across all saved folds.
+        Expect: Each of the 64 catalog group IDs occurs exactly once.
+        Why: Cyclic validation should not silently reuse the same checkpoint-selection trajectories in every fold.
+        """
+        validated = [ref.group_id for fold in self.plan.folds for ref in fold.val]
+        self.assertCountEqual(validated, {record.group_id for record in self.records})
+
+    def test_published_campaign_workers_select_all_saved_folds(self):
+        """This test aims to verify that published campaign worker configurations select their own saved fold.
+
+        Test ID: RLC02g
+        Given: Four FNO worker configurations published alongside one shared preparation.
+        When: Read the fold selection from each published worker's config.json.
+        Expect: Worker names end in fold-0 through fold-3 and resolve to those four respective fold indices.
+        Why: Correct split files alone are insufficient if every worker trains against fold zero.
+        """
+        for index, run in enumerate(self.runs):
+            with self.subTest(fold=index):
+                output = Path(run["output_dir"])
+                self.assertEqual(output.name, f"fno-history-1-fold-{index}")
+                saved = json.loads((output / "config.json").read_text())
+                self.assertEqual(saved["data"]["fold"], index)
 
 
 if __name__ == "__main__":

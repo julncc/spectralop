@@ -1651,9 +1651,9 @@ and `training.evaluate` for held-out rollouts after fitting.
 
 ## Train all generated problem cases
 
-The all-problems benchmark trains FNO, SNO, LFNO and LSNO with history 10
-and rollout horizon 30 on one saved holdout. That gives **four fits per
-case and 60 fits across 15 cases**. All four fits share one Datum preparation
+The all-problems benchmark trains FNO, SNO, LFNO and LSNO with relative L2,
+history 10 and rollout horizon 30 on four group K-fold splits. That gives
+**16 fits per case and 240 fits across 15 cases**. All 16 fits share one Datum preparation
 for their case. [Benchmark configuration](examples/all_problems.json)
 The coordinator prepares a case, launches its fits sequentially in separate
 processes, then continues to the next case. It stops at the first failure.
@@ -1675,7 +1675,7 @@ python -m spectralop.training.benchmark examples/all_problems.json --case diffus
 
 `--case` may be repeated. To select one case by its zero-based position in the
 JSON `cases` list, use `--case-index`. For example, `--case-index 0 --dry-run`
-prints just the four turbulence fit configurations.
+prints just the 16 turbulence fit configurations.
 
 The Python API accepts the same index through `case_index`.
 
@@ -1718,11 +1718,14 @@ configurations there used different batch-size or early-stopping settings.
 
 All cases save **64 float32 trajectories on a 256 × 256 grid**, with `T: 100`,
 `dt: 0.01` and `stride: 1`: frame times run from **0.00 through 0.99**.
-A repeated-holdout policy with one repeat and seed 43 reserves **32 training,
-16 validation and 16 test trajectories**. All four model families use exactly
-those saved memberships. Test trajectories are reserved for later evaluation.
-The policy is a single holdout; it does not rotate every trajectory through
-validation and test. Group K-fold remains configurable for other experiments.
+Group K-fold with `n_splits: 4` and seed 43 creates four partitions of 16
+independent trajectory groups. Fold `i` tests partition `i`, validates partition
+`(i + 1) % 4`, and trains on the other two: **32 training, 16 validation and
+16 test trajectories per fold**. All four model families use the same saved
+memberships for a given fold. Every trajectory is tested once, validated once
+and used for training twice across the four independently fitted folds.
+All frames of a trajectory stay together. Test data is excluded from fitting
+and checkpoint selection within its fold; roles rotate between folds.
 
 | Stage | Dataset samples | Meaning of one sample |
 | --- | ---: | --- |
@@ -1753,11 +1756,11 @@ Edit the JSON to change the experiment:
 | Settings | Meaning and supplied values |
 | --- | --- |
 | `output_dir`, `seed` | Campaign root relative to the JSON file, and model/training seed 17. |
-| `data` | Shared frame/grid settings, trajectory count, generation seed 31, split seed 43 and four generation workers. |
+| `data` | Shared frame/grid settings, trajectory count, generation seed 31, four group K-fold partitions with split seed 43, and four generation workers. |
 | `cases` | Case directory name, Datum problem identifier, field channel count and problem-specific parameters. Case parameters cannot override common `data.parameters`. |
 | `histories` | Input frame counts, `[10]`. Other positive history lengths remain configurable. |
 | `models` | Builder parameters for each requested model; the example uses 16 hidden channels and four correction layers. |
-| `training` | Training and validation both use rollout with horizon 30. Activation checkpointing applies to training. MSE with AdamW, initial learning rate 0.001 and weight decay 0.0001 under the explicit `"selective"` policy. Step scheduling halves the rate every 100 joint epochs. Omitted coefficients resolve to alignment 0.2 / velocity 0.001 for LSNO/LFNO, and zero for FNO/SNO. |
+| `training` | Training and validation both use rollout with horizon 30. Activation checkpointing applies to training. Relative L2 with AdamW, initial learning rate 0.001 and weight decay 0.0001 under the explicit `"selective"` policy. Step scheduling halves the rate every 100 joint epochs. Omitted coefficients resolve to alignment 0.2 / velocity 0.001 for LSNO/LFNO, and zero for FNO/SNO. |
 | `pretraining` | Empty object resolves to 50 transport-only epochs for LSNO/LFNO and 0 for FNO/SNO. |
 | `loader` | Batch size four **per GPU**, giving 32 trajectory sequences per full eight-GPU joint step, with zero loader workers. |
 | `trainer` | Up to 500 joint epochs, eight GPUs on one node, accumulation 1, clipping 0 and `deterministic: false`. |
@@ -1797,12 +1800,12 @@ python -m spectralop.training.benchmark examples/all_problems.json --prepare-onl
 Each case then has this layout:
 
 ```text
-runs/all-problems-rollout/<case>/
+runs/all-problems-rollout-kfold/<case>/
   preparation.json
   split.csv
   folds.csv
   data/                         # One scientific manifest, trajectory .npy files and coordinates
-  runs/<model>-history-<H>/
+  runs/<model>-history-<H>-fold-<i>/
     config.json                 # Published before training
     request.json                # Written when this fit starts
     run.json                    # Role-specific sequence/window lineage and runtime metadata
@@ -1816,12 +1819,12 @@ runs/all-problems-rollout/<case>/
     result.json                 # Written after successful fitting and plotting
 ```
 
-The supplied holdout has fold index zero and uses `runs/<model>-history-<H>/`.
-Group K-fold requests add `-fold-<i>` to each run directory. To start the
-published diffusion fit, run the benchmark worker.
+The supplied campaign has fold indices zero through three. Each model gets a
+separate run directory for each fold. To start the published diffusion fit on
+fold zero, run the benchmark worker.
 
 ```sh
-python -m spectralop.training.benchmark runs/all-problems-rollout/diffusion_isotropic/runs/fno-history-10/config.json --worker
+python -m spectralop.training.benchmark runs/all-problems-rollout-kfold/diffusion_isotropic/runs/fno-history-10-fold-0/config.json --worker
 ```
 
 These shared-data configurations belong to `training.benchmark`; use its
@@ -1837,6 +1840,9 @@ changed settings at the same path are refused. A fit that has started, whether
 completed or interrupted, is never resumed or overwritten. To continue after
 a failure, launch an unstarted published worker configuration, or select a new
 output root for a fresh campaign. There is no automatic skipping of finished fits.
+The supplied root is `runs/all-problems-rollout-kfold/`; existing holdout runs
+under another root retain their original loss and memberships. An old preparation
+cannot be reused under changed split settings by relabeling its files.
 
 The supplied 16 validation trajectories divide evenly across eight GPUs. Other
 configurations may require Lightning sampler padding; any repeated samples then
@@ -1848,7 +1854,7 @@ example with `trainer.devices: 2` and `num_nodes: 1`:
 
 ```sh
 torchrun --standalone --nnodes=1 --nproc-per-node=2 \
-  -m spectralop.training.benchmark runs/all-problems-rollout/diffusion_isotropic/runs/fno-history-10/config.json --worker
+  -m spectralop.training.benchmark runs/all-problems-rollout-kfold/diffusion_isotropic/runs/fno-history-10-fold-0/config.json --worker
 ```
 
 For a single fit distributed across multiple nodes by Slurm, launch

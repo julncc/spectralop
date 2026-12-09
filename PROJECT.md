@@ -895,16 +895,20 @@ The supplied configuration contains 15 cases: isotropic and anisotropic
 diffusion; isotropic and anisotropic waves; Fourier, bent-ridge and anisotropic
 ridge advection; inviscid and viscous Burgers; sheared stripes; Navier–Stokes
 vorticity; Euler vortex patches; polygonal shocks; spiral shocks; and decaying
-turbulence. Four model families, history 10 and rollout horizon 30 produce
-four fits per case and 60 fits in total. Each case saves 64 float32 trajectories
+turbulence. Four model families, history 10, rollout horizon 30 and four group
+K-fold splits produce 16 fits per case and 240 fits in total. Each case saves 64 float32 trajectories
 at N=256, T=100, dt=0.01 and stride=1, covering times 0.00 through 0.99.
-A single repeated holdout with split seed 43 assigns 32/16/16 trajectories to
-train/validation/test. Joint training uses 32 sequence samples; validation has
+Four seeded partitions of 16 whole-trajectory groups define the folds. Fold i
+tests partition i, validates (i+1)%4 and trains on the other two, giving 32/16/16
+train/validation/test trajectories per fold. Each trajectory is tested once,
+validated once and trained on twice across the campaign. All frames stay within
+their trajectory's role for each fit. Joint training uses 32 sequence samples; validation has
 16 initial-history sequences with horizon 30. Test evaluation defaults explicitly
 to first forecast frame 10 and horizon 30, independently of discovered fits or
 saved validation settings. All three stages target frames 10–39. Optional
 transport pretraining has 2,880 train windows.
-Group K-fold remains available for separately configured comparisons.
+The task and alignment losses explicitly use relative L2, including transport
+pretraining. Velocity regularization retains its squared-velocity reduction.
 
 The evaluation API accepts `first_forecast_frame=10` and `horizon=30`; the CLI
 exposes `--first-forecast-frame` and `--horizon`. History ten reads frames 0–9;
@@ -916,9 +920,9 @@ and summaries and comparison metadata retain the origin and horizon. At dt=0.01,
 targets span times 0.10–0.39. The 100-frame simulation budget and all observed
 training windows used by transport pretraining remain unchanged.
 
-Each case root under `runs/all-problems-rollout/` owns `data/`,
-`preparation.json`, `split.csv` and `folds.csv`. Its four fits live under
-`runs/<model>-history-<H>` with independent settings, checkpoints, CSV metrics,
+Each case root under `runs/all-problems-rollout-kfold/` owns `data/`,
+`preparation.json`, `split.csv` and `folds.csv`. Its 16 fits live under
+`runs/<model>-history-<H>-fold-<i>` with independent settings, checkpoints, CSV metrics,
 loss plots and completion summaries. Scientific arrays are shared within a
 case. Model channels are derived from the declared field channels and history;
 LSNO/LFNO use the newest frame for their residual. A history-ten wave input has
@@ -929,7 +933,9 @@ reload them through benchmark `--worker`, not the standalone runner. Moving
 the complete case preserves these paths. Existing preparations must pass
 integrity checks and match the requested source and split. Existing run
 settings must match exactly. A started fit cannot be resumed or overwritten;
-unstarted workers may be launched explicitly, or a new root chosen.
+unstarted workers may be launched explicitly, or a new root chosen. The supplied
+root separates this campaign from earlier holdout runs; saved holdout settings
+and memberships are never rewritten to match a new split policy.
 
 With eight ranks, the 32 joint-training sequences give one global batch and one
 optimizer update per epoch at accumulation one. Validation divides into two

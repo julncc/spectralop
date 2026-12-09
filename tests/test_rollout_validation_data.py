@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from torch.utils.data.distributed import DistributedSampler
 
-from datum import FoldMembership, RecordRef
+from datum import FoldMembership, RecordRef, make_split_plan
 from spectralop.training.benchmark import expand_benchmark
 from spectralop.training.configuration import load_experiment_config, saved_experiment_config
 from spectralop.training import trajectory_data
@@ -183,17 +183,23 @@ class RolloutValidationConfigurationTests(unittest.TestCase):
         """This test aims to verify that the campaign's validation count yields unique distributed samples.
 
         Test ID: RVD01l
-        Given: The checked-in sixteen-validation-trajectory campaign and eight sampler ranks.
-        When: Gather each rank's deterministic DistributedSampler indices.
-        Expect: Sixteen indices appear exactly once, with two samples on every rank.
+        Given: The checked-in four-fold campaign with 64 independent trajectory groups and eight sampler ranks.
+        When: Construct the seeded partition and gather each rank's deterministic validation sampler indices in every fold.
+        Expect: Each fold has sixteen indices appearing exactly once, with two samples on every rank.
         Why: Repeated validation trajectories would change the checkpoint score's sample weighting.
         """
         run = expand_benchmark(EXAMPLE)[0]
-        count = run["data"]["generate"]["split"]["n_val_groups"]
-        shards = [list(DistributedSampler(range(count), num_replicas=8, rank=rank, shuffle=False))
-                  for rank in range(8)]
-        self.assertEqual([len(shard) for shard in shards], [2] * 8)
-        self.assertEqual(sorted(index for shard in shards for index in shard), list(range(16)))
+        generation = run["data"]["generate"]
+        records = [RecordRef(f"record-{index}", f"group-{index}")
+                   for index in range(generation["source"]["n_records"])]
+        split = generation["split"]
+        plan = make_split_plan(records, n_splits=split["n_splits"], seed=split["seed"])
+        for fold in plan.folds:
+            with self.subTest(fold=fold.index):
+                shards = [list(DistributedSampler(fold.val, num_replicas=8, rank=rank, shuffle=False))
+                          for rank in range(8)]
+                self.assertEqual([len(shard) for shard in shards], [2] * 8)
+                self.assertEqual(sorted(index for shard in shards for index in shard), list(range(16)))
 
     def test_campaign_forecasts_frames_ten_through_thirty_nine(self):
         """This test aims to verify that the campaign slices the same thirty forecast frames for training and validation.

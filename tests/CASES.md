@@ -463,9 +463,9 @@ This test aims to verify that expand_benchmark produces the complete declared co
 
 Method: `BenchmarkExpansionTests.test_example_expands_every_case_model_history_fold_combination`.
 
-- **Given:** The checked-in example names fifteen cases, four models, one ten-frame history and one holdout.
+- **Given:** The checked-in example names fifteen cases, four models, one ten-frame history and four group folds.
 - **When:** Expand its configurations without executing a fit.
-- **Expect:** All 60 case/model/history/fold combinations have distinct output directories.
+- **Expect:** All 240 case/model/history/fold combinations have distinct output directories.
 - **Why:** Missing or duplicate runs would make the benchmark comparison incomplete or repeated.
 
 ### BM01b — test_example_preserves_common_simulation_budget
@@ -479,15 +479,15 @@ Method: `BenchmarkExpansionTests.test_example_preserves_common_simulation_budget
 - **Expect:** Every source retains those four exact settings.
 - **Why:** Model comparisons must not silently use different population sizes, grids or observation schedules.
 
-### BM01c — test_example_requests_seeded_holdout_counts
+### BM01c — test_example_requests_seeded_group_folds
 
-This test aims to verify that expand_benchmark requests the same whole-trajectory holdout counts for each fit.
+This test aims to verify that expand_benchmark preserves the same four-fold scientific split request for each fit.
 
-Method: `BenchmarkExpansionTests.test_example_requests_seeded_holdout_counts`.
+Method: `BenchmarkExpansionTests.test_example_requests_seeded_group_folds`.
 
-- **Given:** The checked-in benchmark uses 64 trajectories per case.
+- **Given:** The checked-in benchmark uses 64 trajectories per case and group_kfold with four partitions and seed 43.
 - **When:** Inspect each expanded split declaration.
-- **Expect:** Every run reserves 16 validation and 16 test groups with seed 43, leaving 32 training groups.
+- **Expect:** Every run retains group_kfold, n_splits=4 and seed 43, defining 16 validation, 16 test and 32 training trajectories per fold.
 - **Why:** The intended evaluation population must be determined before any trajectory is sliced.
 
 ### BM01d — test_models_and_histories_share_the_same_case_source_and_split
@@ -496,7 +496,7 @@ This test aims to verify that expand_benchmark gives all comparisons within a ca
 
 Method: `BenchmarkExpansionTests.test_models_and_histories_share_the_same_case_source_and_split`.
 
-- **Given:** Four model/history combinations on one holdout per checked-in case.
+- **Given:** Four model/history combinations on each of four folds per checked-in case.
 - **When:** Compare their generated sources and split declarations within each case.
 - **Expect:** Every comparison uses the same source parameters, generation seed and split seed.
 - **Why:** Changing scientific populations between models would confound the intended model comparison.
@@ -575,7 +575,7 @@ Method: `BenchmarkExpansionTests.test_case_filter_keeps_only_requested_cases`.
 
 - **Given:** The checked-in fifteen-case example and a filter for wave_isotropic and turbulence.
 - **When:** Expand the filtered benchmark.
-- **Expect:** Eight runs cover those two cases with every model, history and fold.
+- **Expect:** Thirty-two runs cover those two cases with every model, history and fold.
 - **Why:** A targeted run must neither launch unselected simulations nor omit selected comparisons.
 
 ### BM01l — test_unknown_or_empty_case_selection_is_rejected
@@ -597,7 +597,7 @@ Method: `BenchmarkExpansionTests.test_array_indices_select_the_named_cases_in_ca
 
 - **Given:** Fifteen priority-ordered cases starting with turbulence and ending with anisotropic-ridge advection.
 - **When:** Expand each zero-based index independently.
-- **Expect:** Each index reproduces exactly the four fits for its named case in the full campaign.
+- **Expect:** Each index reproduces exactly the sixteen fits for its named case in the full campaign.
 - **Why:** An off-by-one index could run a different problem or duplicate a neighbouring array task.
 
 ### BM01ah — test_invalid_array_indices_are_rejected
@@ -621,6 +621,17 @@ Method: `BenchmarkExpansionTests.test_example_assigns_patience_to_every_fit`.
 - **When:** Inspect the stopping settings for all expanded models and cases.
 - **Expect:** Every fit retains patience 150.
 - **Why:** A model comparison must not stop one family earlier because expansion lost its stopping budget.
+
+### BM01aj — test_example_uses_relative_l2_for_every_fit
+
+This test aims to verify that expand_benchmark assigns the checked-in relative-L2 objective to every model and fold.
+
+Method: `BenchmarkExpansionTests.test_example_uses_relative_l2_for_every_fit`.
+
+- **Given:** Fifteen cases, four model families, four folds and a shared relative_l2 training loss.
+- **When:** Inspect the training objective of every expanded fit.
+- **Expect:** All 240 fits use relative_l2 without falling back to the package's default loss.
+- **Why:** A model comparison must use the same declared task objective across cases, architectures and folds.
 
 ### BM01m — test_case_names_cannot_escape_the_experiment_directory
 
@@ -771,7 +782,7 @@ This test aims to verify that expand_benchmark accepts eight-rank validation wit
 
 Method: `BenchmarkExpansionTests.test_eight_ranks_allow_validation_sampler_padding`.
 
-- **Given:** Ten validation trajectories produce ten recursive validation samples.
+- **Given:** A single repeated holdout reserves ten validation trajectories, producing ten recursive validation samples.
 - **When:** Expand the request with eight GPU workers per node.
 - **Expect:** All 60 runs retain eight devices even though ten is not divisible by eight.
 - **Why:** The supported padded validation policy must not block the configured distributed run.
@@ -784,7 +795,7 @@ Method: `BenchmarkExpansionTests.test_two_explicit_devices_are_accepted_for_all_
 
 - **Given:** The checked-in example uses GPU indices [0,2], producing world size two.
 - **When:** Expand the benchmark with hardware resolution patched to fail if called.
-- **Expect:** All 60 runs retain [0,2], with sixteen validation trajectories.
+- **Expect:** All 240 runs retain [0,2], with sixteen validation trajectories in each fold.
 - **Why:** Explicit visible-device selection must be supported while matrix inspection remains hardware independent.
 
 ### BM01aa — test_time_spacing_must_be_positive_and_finite
@@ -5018,7 +5029,7 @@ Method: `PackageTests.test_installed_benchmark_expands_the_complete_matrix`.
 
 - **Given:** A direct wheel and a source-rebuilt wheel installed outside the checkout.
 - **When:** Import each installed benchmark module and expand all_problems.json.
-- **Expect:** Each installation resolves 60 runs sharing fifteen problem preparations with ten-frame histories.
+- **Expect:** Each installation resolves 240 relative-L2 runs sharing fifteen problem preparations, four folds and ten-frame histories.
 - **Why:** The training entry point and its internal composition imports must survive packaging.
 
 ## test_rollout.py
@@ -12477,17 +12488,6 @@ Method: `RolloutConfigurationTests.test_campaign_propagates_rollout_recipe`.
 - **Expect:** Every run has rollout mode, horizon 30, checkpointing enabled and batch size four.
 - **Why:** Model comparisons must use the same training sequence and batch interpretation.
 
-### RLC02b — test_prepared_campaign_has_exact_disjoint_role_counts
-
-This test aims to verify that the campaign saves disjoint 32/16/16 whole-trajectory roles.
-
-Method: `RolloutConfigurationTests.test_prepared_campaign_has_exact_disjoint_role_counts`.
-
-- **Given:** The example's 64-record holdout, reduced to one small diffusion case for runtime.
-- **When:** Prepare its actual Datum arrays and reload the saved fold.
-- **Expect:** Exactly 32 train, 16 validation and 16 test groups with pairwise empty intersections.
-- **Why:** Batch arithmetic must not be achieved by assigning related data to different roles.
-
 ### RLC02c — test_campaign_rejects_forecast_beyond_declared_frames
 
 This test aims to verify that benchmark expansion rejects an impossible rollout before generation.
@@ -12498,6 +12498,61 @@ Method: `RolloutConfigurationTests.test_campaign_rejects_forecast_beyond_declare
 - **When:** Expand the benchmark without executing simulations.
 - **Expect:** ValueError identifying the need for at least 101 frames.
 - **Why:** Dry-run validation must catch a costly campaign's impossible temporal request.
+
+### RLC02b — test_prepared_campaign_has_exact_role_counts_in_every_fold
+
+This test aims to verify that the campaign saves 32/16/16 whole-trajectory roles in all four folds.
+
+Method: `PreparedCampaignFoldTests.test_prepared_campaign_has_exact_role_counts_in_every_fold`.
+
+- **Given:** The example's 64-record group K-fold configuration, reduced to one small diffusion case.
+- **When:** Prepare its actual Datum arrays and reload every saved fold.
+- **Expect:** Four folds, each with 32 training, 16 validation and 16 test groups.
+- **Why:** Every fit needs the declared population sizes, not only the fit using fold zero.
+
+### RLC02d — test_prepared_campaign_roles_are_disjoint_in_every_fold
+
+This test aims to verify that each saved campaign fold separates scientific groups between roles.
+
+Method: `PreparedCampaignFoldTests.test_prepared_campaign_roles_are_disjoint_in_every_fold`.
+
+- **Given:** Four saved folds over the campaign's 64 trajectories.
+- **When:** Compare training, validation and test group sets within each fold.
+- **Expect:** Every pair of role sets has an empty intersection.
+- **Why:** Frames from a training trajectory must never enter that fit's validation or test set.
+
+### RLC02e — test_prepared_campaign_tests_each_group_once
+
+This test aims to verify that the campaign rotates every scientific group through test exactly once.
+
+Method: `PreparedCampaignFoldTests.test_prepared_campaign_tests_each_group_once`.
+
+- **Given:** The prepared four-fold campaign and its complete scientific catalog.
+- **When:** Collect test group memberships across all saved folds.
+- **Expect:** Each of the 64 catalog group IDs occurs exactly once.
+- **Why:** Repeating a fixed holdout would leave most trajectories without an out-of-training forecast.
+
+### RLC02f — test_prepared_campaign_validates_each_group_once
+
+This test aims to verify that the campaign rotates every scientific group through validation exactly once.
+
+Method: `PreparedCampaignFoldTests.test_prepared_campaign_validates_each_group_once`.
+
+- **Given:** The prepared four-fold campaign and its complete scientific catalog.
+- **When:** Collect validation group memberships across all saved folds.
+- **Expect:** Each of the 64 catalog group IDs occurs exactly once.
+- **Why:** Cyclic validation should not silently reuse the same checkpoint-selection trajectories in every fold.
+
+### RLC02g — test_published_campaign_workers_select_all_saved_folds
+
+This test aims to verify that published campaign worker configurations select their own saved fold.
+
+Method: `PreparedCampaignFoldTests.test_published_campaign_workers_select_all_saved_folds`.
+
+- **Given:** Four FNO worker configurations published alongside one shared preparation.
+- **When:** Read the fold selection from each published worker's config.json.
+- **Expect:** Worker names end in fold-0 through fold-3 and resolve to those four respective fold indices.
+- **Why:** Correct split files alone are insufficient if every worker trains against fold zero.
 
 ## test_rollout_run.py
 
@@ -14059,9 +14114,9 @@ This test aims to verify that the campaign's validation count yields unique dist
 
 Method: `RolloutValidationConfigurationTests.test_campaign_validation_divides_across_eight_ranks_without_repetition`.
 
-- **Given:** The checked-in sixteen-validation-trajectory campaign and eight sampler ranks.
-- **When:** Gather each rank's deterministic DistributedSampler indices.
-- **Expect:** Sixteen indices appear exactly once, with two samples on every rank.
+- **Given:** The checked-in four-fold campaign with 64 independent trajectory groups and eight sampler ranks.
+- **When:** Construct the seeded partition and gather each rank's deterministic validation sampler indices in every fold.
+- **Expect:** Each fold has sixteen indices appearing exactly once, with two samples on every rank.
 - **Why:** Repeated validation trajectories would change the checkpoint score's sample weighting.
 
 ### RVD01m — test_campaign_forecasts_frames_ten_through_thirty_nine
